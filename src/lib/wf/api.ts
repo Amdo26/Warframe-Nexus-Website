@@ -14,6 +14,7 @@ import type {
   WorldSnapshot,
 } from "./types";
 import { marketNameToSlug, normalizePlatform, slugify, worldPath } from "./format";
+import { loadWorldTables, OFFICIAL_WORLD_URL, parseOfficialWorld } from "./official-world";
 
 type CacheEntry<T> = { at: number; data: T };
 const cache = new Map<string, CacheEntry<unknown>>();
@@ -820,8 +821,22 @@ export const getWorldState = createServerFn({ method: "POST" })
       `world:${platform}`,
       20_000,
       async () => {
-        const raw = await getJson(`https://api.warframestat.us/${worldPath(platform)}?language=en`);
-        return slimWorld(raw, platform);
+        try {
+          const raw = await getJson(`https://api.warframestat.us/${worldPath(platform)}?language=en`);
+          return slimWorld(raw, platform);
+        } catch (err) {
+          // warframestat.us sometimes stops serving world state (404) for days; read the
+          // game's own feed instead. Since cross-save, every platform shares one world state.
+          try {
+            const [feed, tables] = await Promise.all([
+              getJson(OFFICIAL_WORLD_URL),
+              cached("world-tables", 1000 * 60 * 60 * 6, () => loadWorldTables((url) => getJson(url))),
+            ]);
+            return parseOfficialWorld(feed, tables, platform);
+          } catch {
+            throw err;
+          }
+        }
       },
       5 * 60_000,
     );
