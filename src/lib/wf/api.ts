@@ -453,23 +453,35 @@ function cleanGameText(text: string) {
   return text
     .replace(/<br\s*\/?>/gi, " ")
     .replace(/<[A-Z][A-Z0-9_]*>/g, "")
+    // Key prompts the game draws as button icons
+    .replace(/\|LEFT_ATTACK\|/g, "[Fire]")
+    .replace(/\|RIGHT_ATTACK\|/g, "[Aim]")
     .replace(/\|[A-Z][A-Z0-9_]*\|/g, "X")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function asWarframe(raw: unknown): WarframeItem | null {
+const SLOT = /\|[A-Z][A-Z0-9_]*\|/;
+
+function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): WarframeItem | null {
   const o = rec(raw);
   if (!o) return null;
   const name = str(o.name);
   if (!name) return null;
   const type = str(o.type);
   if (type && type !== "Warframe") return null;
-  if (/helminth/i.test(name) || /&/.test(name)) return null;
+  if (/helminth/i.test(name)) return null;
   const abilities = arr(o.abilities).map((a) => {
     if (typeof a === "string") return { name: a, description: "" };
     const ab = rec(a) ?? {};
-    return { name: str(ab.name), description: cleanGameText(str(ab.description)).slice(0, 280) };
+    let description = str(ab.description);
+    // Game text with an unfilled slot: the wiki's copy usually has it written out
+    if (SLOT.test(description)) {
+      const wiki =
+        wikiAbilities.get(str(ab.uniqueName)) ?? wikiAbilities.get(`name:${str(ab.name).toLowerCase()}`);
+      if (wiki) description = wiki;
+    }
+    return { name: str(ab.name), description: cleanGameText(description).slice(0, 280) };
   });
   return {
     kind: "warframe",
@@ -664,32 +676,69 @@ async function loadWarframestatCodex() {
 }
 
 /**
- * Game data writes passives with unfilled number slots ("+|EFFICIENCY|% Heavy Attack
- * Efficiency"). The wiki's warframe data module has them written out with real values,
- * keyed by the same internal name, so read passives from there when it has them.
+ * Game data writes passives and some abilities with unfilled slots ("+|EFFICIENCY|% Heavy
+ * Attack Efficiency"). The wiki's Lua data modules have that text written out with real
+ * values, keyed by the same internal name. Read one field from every entry of a module,
+ * keyed by internal name and by `name:<display name>` for entries the wiki files under
+ * another ID.
  */
-async function loadWikiPassives() {
-  const res = await fetch("https://wiki.warframe.com/w/Module:Warframes/data?action=raw", {
+async function loadWikiField(page: string, field: string) {
+  const res = await fetch(`https://wiki.warframe.com/w/${page}?action=raw`, {
     headers: { "User-Agent": "nexus-warframe-companion" },
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new Error(`Upstream ${res.status} for wiki passives`);
+  if (!res.ok) throw new Error(`Upstream ${res.status} for ${page}`);
   const lua = await res.text();
-  const passives = new Map<string, string>();
+  const values = new Map<string, string>();
   const unquote = (s: string) =>
     s.replace(/\\(r|n|t|"|'|\\)/g, (_, c: string) => (c === "r" || c === "n" || c === "t" ? " " : c));
-  // Each frame is a block opening two tabs in: `\t\t["Ash Prime"] = {` or `\t\tAsh = {`
+  const read = (block: string, key: string) =>
+    new RegExp(`\\n\\t+${key} = "((?:[^"\\\\]|\\\\.)*)"`).exec(block)?.[1];
+  // Each entry is a block opening two tabs in: `\t\t["Ash Prime"] = {` or `\t\tAsh = {`
   for (const block of lua.split(/\n\t\t(?=(?:\["[^"]+"\]|\w+) = \{)/)) {
-    const id = /\n\t+InternalName = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1];
-    const passive = /\n\t+Passive = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1];
-    const name = /\n\t+Name = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1];
-    if (!passive) continue;
-    const text = cleanGameText(unquote(passive));
-    // Key by internal name, and by display name for the few frames the wiki files under another ID
-    if (id) passives.set(unquote(id), text);
-    if (name) passives.set(`name:${unquote(name).toLowerCase()}`, text);
+    const value = read(block, field);
+    if (!value) continue;
+    const text = unquote(value);
+    const id = read(block, "InternalName");
+    const name = read(block, "Name");
+    if (id) values.set(unquote(id), text);
+    if (name) values.set(`name:${unquote(name).toLowerCase()}`, text);
   }
-  return passives;
+  return values;
+}
+
+/**
+ * Some frames come as two halves that share one slot (Sirius & Orion is listed as
+ * "Sirius & Orion" and "Orion & Sirius"). Show them as one entry: the half with build
+ * parts, with both halves' abilities labelled by who uses them.
+ */
+function joinDuoFrames(frames: WarframeItem[]) {
+  const byName = new Map(frames.map((f) => [f.name.toLowerCase(), f]));
+  const absorbed = new Set<WarframeItem>();
+  const out: WarframeItem[] = [];
+  for (const frame of frames) {
+    if (absorbed.has(frame)) continue;
+    const halves = /^(.+?) & (.+)$/.exec(frame.name);
+    const twin = halves && byName.get(`${halves[2]} & ${halves[1]}`.toLowerCase());
+    if (!halves || !twin) {
+      out.push(frame);
+      continue;
+    }
+    absorbed.add(twin);
+    const [main, other] =
+      twin.acquisition.sources.length > frame.acquisition.sources.length ? [twin, frame] : [frame, twin];
+    const who = (f: WarframeItem) => f.name.split(" & ")[0];
+    const shared = new Set(
+      main.abilities.filter((a) => other.abilities.some((b) => b.name === a.name)).map((a) => a.name),
+    );
+    const own = (f: WarframeItem) =>
+      f.abilities.filter((a) => !shared.has(a.name)).map((a) => ({ ...a, name: `${who(f)}: ${a.name}` }));
+    out.push({
+      ...main,
+      abilities: [...own(main), ...own(other), ...main.abilities.filter((a) => shared.has(a.name))],
+    });
+  }
+  return out;
 }
 
 /** Prefer the fresher list; add items only the other has; borrow drop data it lacks. */
@@ -710,17 +759,21 @@ function mergeItems<T extends WarframeItem | WeaponItem>(fresh: T[], fallback: T
 }
 
 async function loadCodex() {
-  return cached("codex-v7", 1000 * 60 * 60, async () => {
-    const [wfcd, stat, wiki] = await Promise.allSettled([
+  return cached("codex-v8", 1000 * 60 * 60, async () => {
+    const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),
-      loadWikiPassives(),
+      loadWikiField("Module:Warframes/data", "Passive"),
+      loadWikiField("Module:Ability/data", "Description"),
     ]);
     if (wfcd.status === "rejected" && stat.status === "rejected") throw wfcd.reason;
+    const abilityText = wikiAbilities.status === "fulfilled" ? wikiAbilities.value : new Map<string, string>();
     const parse = (src: PromiseSettledResult<{ warframes: unknown[]; weapons: unknown[] }>) => {
       const raw = src.status === "fulfilled" ? src.value : { warframes: [], weapons: [] };
       return {
-        warframes: raw.warframes.map(asWarframe).filter((x): x is WarframeItem => Boolean(x)),
+        warframes: raw.warframes
+          .map((f) => asWarframe(f, abilityText))
+          .filter((x): x is WarframeItem => Boolean(x)),
         weapons: raw.weapons.map(asWeapon).filter((x): x is WeaponItem => Boolean(x)),
       };
     };
@@ -728,14 +781,15 @@ async function loadCodex() {
     const fallback = parse(stat);
     const passives = wiki.status === "fulfilled" ? wiki.value : new Map<string, string>();
     return {
-      warframes: mergeItems(fresh.warframes, fallback.warframes).map((f) => {
+      warframes: joinDuoFrames(mergeItems(fresh.warframes, fallback.warframes)).map((f) => {
         const name = f.name.toLowerCase();
         // A Prime shares its base frame's passive, which covers Primes the wiki hasn't added yet
-        const passive =
-          passives.get(f.uniqueName) ??
-          passives.get(`name:${name}`) ??
-          passives.get(`name:${name.replace(/ prime$/, "")}`);
-        return passive ? { ...f, passive } : f;
+        const passive = [
+          passives.get(f.uniqueName),
+          passives.get(`name:${name}`),
+          passives.get(`name:${name.replace(/ prime$/, "")}`),
+        ].find(Boolean);
+        return passive ? { ...f, passive: cleanGameText(passive) } : f;
       }),
       weapons: mergeItems(fresh.weapons, fallback.weapons),
     };
