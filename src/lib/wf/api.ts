@@ -480,7 +480,7 @@ function petKind(name: string) {
   return /(Kubrow|Kavat|Moa|Hound|Predasite|Vulpaphyla|Charger)$/i.exec(name)?.[1] ?? "Companion";
 }
 
-/** Pets and necramechs have no part drop tables, so say where each kind comes from. */
+/** Pets, necramechs and a few gear pieces have no vendor in the data; say where they come from. */
 const KNOWN_SOURCE: Record<string, string> = {
   Kubrow: "Incubator · Kubrow egg",
   Kavat: "Incubator · Kavat genetic code",
@@ -490,6 +490,9 @@ const KNOWN_SOURCE: Record<string, string> = {
   Vulpaphyla: "Necralisk · Son",
   Charger: "Helminth",
   Necramech: "Necraloid · Deimos",
+  // By item name, where the data lists no vendor
+  "Mote Prism": "Cetus · Quills (Onkko)",
+  Feverspine: "Deimos · Necralisk",
 };
 
 function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): WarframeItem | null {
@@ -569,21 +572,34 @@ function asWeapon(raw: unknown): WeaponItem | null {
   const name = str(o.name);
   if (!name) return null;
   const rawCategory = str(o.category);
+  const rawType = str(o.type);
   if (["Pets", "Sentinels"].includes(rawCategory)) return null;
-  // Not collectable: Conclave copies of Zaw strikes, and Zaw grips and links
-  if (o.masterable === false) return null;
-  const companion = str(o.type) === "Companion Weapon";
-  const group: WeaponGroup = companion
-    ? "companion"
-    : /^Arch-/.test(rawCategory)
-      ? "archwing"
-      : "weapon";
-  const category = companion ? "Companion" : rawCategory;
+  // An amp gives mastery through its prism. WFCD marks every amp part non-masterable,
+  // so pick out the prisms (the "Barrel" parts) and skip braces and scaffolds.
+  const ampPrism = rawType === "Amp" && /Barrel/.test(str(o.uniqueName));
+  if (rawType === "Amp" && !ampPrism) return null;
+  // Not collectable: Conclave copies of Zaw strikes, Zaw grips and links, K-Drive parts
+  // other than the deck
+  if (o.masterable === false && !ampPrism) return null;
+  const companion = rawType === "Companion Weapon";
+  const kdrive = rawType === "K-Drive Component";
+  const group: WeaponGroup = ampPrism
+    ? "amp"
+    : kdrive
+      ? "kdrive"
+      : companion
+        ? "companion"
+        : /^Arch-/.test(rawCategory)
+          ? "archwing"
+          : "weapon";
+  const category = ampPrism ? "Amp" : kdrive ? "K-Drive" : companion ? "Companion" : rawCategory;
   const dmgRaw = rec(o.damage) ?? {};
   const damage: Record<string, number> = {};
+  // Amp prisms and K-Drive decks carry junk damage values (around 4e16) in the data
+  const realDamage = !ampPrism && !kdrive;
   for (const key of KEEP_DAMAGE) {
     const n = num(dmgRaw[key]);
-    if (n > 0.01) damage[key] = Math.round(n * 10) / 10;
+    if (realDamage && n > 0.01 && n < 1e7) damage[key] = Math.round(n * 10) / 10;
   }
   return {
     kind: "weapon",
@@ -592,7 +608,7 @@ function asWeapon(raw: unknown): WeaponItem | null {
     slug: slugify(name),
     uniqueName: str(o.uniqueName),
     description: str(o.description).slice(0, 280),
-    type: str(o.type),
+    type: ampPrism ? "Amp prism" : kdrive ? "K-Drive deck" : rawType,
     category,
     productCategory: str(o.productCategory),
     masteryReq: num(o.masteryReq),
@@ -608,7 +624,7 @@ function asWeapon(raw: unknown): WeaponItem | null {
     isPrime: bool(o.isPrime) || /prime/i.test(name),
     imageName: str(o.imageName),
     damage,
-    acquisition: parseAcquisition(o, name),
+    acquisition: withKnownSource(parseAcquisition(o, name), name),
   };
 }
 
@@ -702,9 +718,10 @@ async function loadWfcdCodex() {
   // Necramechs are in Warframes.json; companions and archwing gear have files of their own
   const frameFiles = ["Warframes", "Sentinels", "Pets", "Archwing"];
   const weaponFiles = ["Primary", "Secondary", "Melee", "SentinelWeapons", "Arch-Gun", "Arch-Melee"];
-  const [frameLists, weaponLists, components] = await Promise.all([
+  const [frameLists, weaponLists, misc, components] = await Promise.all([
     Promise.all(frameFiles.map((f) => getJson(`${WFCD_DATA}/${f}.json`))),
     Promise.all(weaponFiles.map((f) => getJson(`${WFCD_DATA}/${f}.json`))),
+    getJson(`${WFCD_DATA}/Misc.json`),
     getJson(`${WFCD_DATA}/Components.json`),
   ]);
   const parts = new Map<string, Record<string, unknown>>();
@@ -712,9 +729,11 @@ async function loadWfcdCodex() {
     const o = rec(c);
     if (o && str(o.uniqueName)) parts.set(str(o.uniqueName), o);
   }
+  // Misc.json also holds capturas, ship parts and the like; keep only amps and K-Drives
+  const gear = arr(misc).filter((m) => ["Amp", "K-Drive Component"].includes(str(rec(m)?.type)));
   return {
     warframes: resolveComponents(frameLists.flatMap(arr), parts),
-    weapons: resolveComponents(weaponLists.flatMap(arr), parts),
+    weapons: resolveComponents([...weaponLists.flatMap(arr), ...gear], parts),
   };
 }
 
@@ -826,7 +845,7 @@ function onePerSlug<T extends WarframeItem | WeaponItem>(items: T[]): T[] {
 }
 
 async function loadCodex() {
-  return cached("codex-v12", 1000 * 60 * 60, async () => {
+  return cached("codex-v14", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),

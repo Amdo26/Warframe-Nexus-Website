@@ -63,6 +63,8 @@ const SECTIONS: {
     categories: ["Arch-Gun", "Arch-Melee"],
   },
   { id: "necramechs", label: "Necramechs", frames: "necramech" },
+  { id: "amps", label: "Amps", weapons: "amp" },
+  { id: "kdrives", label: "K-Drives", weapons: "kdrive" },
 ];
 
 function SectionTitle({ children }: { children: ReactNode }) {
@@ -136,8 +138,8 @@ function ArsenalPage() {
         </p>
         <h1 className="mt-1 font-display text-4xl tracking-[0.12em]">ARSENAL</h1>
         <p className="mt-2 max-w-2xl text-muted">
-          Collection tracker for every warframe, weapon, companion, archwing and necramech in the
-          live Codex. Marks stay on this device.
+          Collection tracker for every warframe, weapon, companion, archwing, necramech, amp and
+          K-Drive in the live Codex. Marks stay on this device.
         </p>
       </header>
 

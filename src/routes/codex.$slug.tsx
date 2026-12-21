@@ -116,6 +116,8 @@ const GROUP_LABEL: Record<CodexItem["group"], string> = {
   archwing: "Archwing",
   necramech: "Necramech",
   companion: "Companion",
+  amp: "Amp",
+  kdrive: "K-Drive",
 };
 
 function WarframeBody({ item }: { item: WarframeItem }) {
@@ -172,38 +174,47 @@ function AbilityList({ item }: { item: WarframeItem }) {
 function WeaponBody({ item }: { item: WeaponItem }) {
   const entries = Object.entries(item.damage);
   const max = Math.max(...entries.map(([, v]) => v), 1);
+  // K-Drive decks and amp prisms have no combat numbers in the data
+  const hasStats = item.totalDamage > 0 || item.critChance > 0 || item.fireRate > 0;
   return (
     <div className="space-y-4">
       <AcquisitionPanel acquisition={item.acquisition} />
-      <Panel title="Ballistics">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat label="Damage" value={formatNumber(item.totalDamage)} />
-          <Stat label="Crit" value={`${pct(item.critChance, 0)} · ${item.critMult.toFixed(1)}x`} />
-          <Stat label="Status" value={pct(item.status, 0)} />
-          <Stat label="Fire rate" value={item.fireRate.toFixed(2)} />
-          {item.mag != null ? <Stat label="Magazine" value={String(item.mag)} /> : null}
-          {item.reload != null ? (
-            <Stat label="Reload" value={`${item.reload.toFixed(2)}s`} />
-          ) : null}
-          {item.trigger ? <Stat label="Trigger" value={item.trigger} /> : null}
-          <Stat label="Riven disp." value={item.riven.toFixed(2)} />
-        </div>
-      </Panel>
-      <Panel title="Damage types">
-        <div className="space-y-2">
-          {entries.map(([k, v]) => (
-            <div key={k}>
-              <div className="mb-1 flex justify-between text-xs uppercase tracking-[0.12em] text-muted">
-                <span>{k}</span>
-                <span className="tabular text-fg">{v}</span>
+      {hasStats ? (
+        <Panel title="Ballistics">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="Damage" value={formatNumber(item.totalDamage)} />
+            <Stat
+              label="Crit"
+              value={`${pct(item.critChance, 0)} · ${item.critMult.toFixed(1)}x`}
+            />
+            <Stat label="Status" value={pct(item.status, 0)} />
+            <Stat label="Fire rate" value={item.fireRate.toFixed(2)} />
+            {item.mag != null ? <Stat label="Magazine" value={String(item.mag)} /> : null}
+            {item.reload != null ? (
+              <Stat label="Reload" value={`${item.reload.toFixed(2)}s`} />
+            ) : null}
+            {item.trigger ? <Stat label="Trigger" value={item.trigger} /> : null}
+            <Stat label="Riven disp." value={item.riven.toFixed(2)} />
+          </div>
+        </Panel>
+      ) : null}
+      {entries.length ? (
+        <Panel title="Damage types">
+          <div className="space-y-2">
+            {entries.map(([k, v]) => (
+              <div key={k}>
+                <div className="mb-1 flex justify-between text-xs uppercase tracking-[0.12em] text-muted">
+                  <span>{k}</span>
+                  <span className="tabular text-fg">{v}</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-elevated">
+                  <div className="h-full bg-accent" style={{ width: `${(v / max) * 100}%` }} />
+                </div>
               </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-elevated">
-                <div className="h-full bg-accent" style={{ width: `${(v / max) * 100}%` }} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </Panel>
+            ))}
+          </div>
+        </Panel>
+      ) : null}
     </div>
   );
 }

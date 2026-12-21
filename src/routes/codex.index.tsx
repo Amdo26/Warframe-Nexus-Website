@@ -134,6 +134,8 @@ const TABS = [
   { id: "companions", label: "Companions", frames: "companion", weapons: "companion" },
   { id: "archwing", label: "Archwing", frames: "archwing", weapons: "archwing" },
   { id: "necramechs", label: "Necramechs", frames: "necramech" },
+  { id: "amps", label: "Amps", weapons: "amp" },
+  { id: "kdrives", label: "K-Drives", weapons: "kdrive" },
 ] as const;
 
 function WeaponRow({ weapon }: { weapon: WeaponItem }) {

@@ -158,7 +158,7 @@ export type Ability = {
 
 /** Where an item sits in the Arsenal and Codex. */
 export type FrameGroup = "warframe" | "archwing" | "necramech" | "companion";
-export type WeaponGroup = "weapon" | "archwing" | "companion";
+export type WeaponGroup = "weapon" | "archwing" | "companion" | "amp" | "kdrive";
 
 export type WarframeItem = {
   kind: "warframe";
@@ -186,7 +186,10 @@ export type WarframeItem = {
 
 export type WeaponItem = {
   kind: "weapon";
-  /** Primary, secondary and melee are "weapon"; arch-guns and arch-melee "archwing". */
+  /**
+   * Primary, secondary and melee are "weapon"; arch-guns and arch-melee "archwing". Amps are
+   * tracked by their prism and K-Drives by their deck, the parts that give mastery.
+   */
   group: WeaponGroup;
   name: string;
   slug: string;
