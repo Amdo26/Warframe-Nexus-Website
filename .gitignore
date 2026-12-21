@@ -9,3 +9,5 @@ dist/
 *.log
 .grok/
 screenshots/
+# Personal progress backups saved from the Arsenal
+nexus-progress-*.json
