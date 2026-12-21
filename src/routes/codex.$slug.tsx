@@ -12,7 +12,7 @@ import { StatusNote } from "@/components/hud/world-bits";
 import { isMastered, isOwned, useNexus } from "@/lib/stores";
 import { formatNumber, marketNameToSlug, pct, wfImage, wikiUrl } from "@/lib/wf/format";
 import { useCodexItem } from "@/lib/wf/hooks";
-import type { WarframeItem, WeaponItem } from "@/lib/wf/types";
+import type { CodexItem, WarframeItem, WeaponItem } from "@/lib/wf/types";
 
 export const Route = createFileRoute("/codex/$slug")({ component: CodexDetail });
 
@@ -49,7 +49,7 @@ function CodexDetail() {
           Codex
         </Link>
         <span className="mx-2 text-subtle">/</span>
-        {data.kind}
+        {GROUP_LABEL[data.group]}
       </p>
       <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
         <Panel>
@@ -110,40 +110,62 @@ function CodexDetail() {
   );
 }
 
+const GROUP_LABEL: Record<CodexItem["group"], string> = {
+  warframe: "Warframe",
+  weapon: "Weapon",
+  archwing: "Archwing",
+  necramech: "Necramech",
+  companion: "Companion",
+};
+
 function WarframeBody({ item }: { item: WarframeItem }) {
+  // Necramechs outclass warframes on every stat; widen the bars rather than pin them full
+  const scale = (base: number, value: number) => Math.max(base, value);
   return (
     <div className="space-y-4">
       <AcquisitionPanel acquisition={item.acquisition} />
       <Panel title="Defenses">
         <div className="grid gap-4 sm:grid-cols-2">
-          <StatBar label="Health" value={item.health} max={800} />
-          <StatBar label="Shields" value={item.shield} max={800} />
-          <StatBar label="Armor" value={item.armor} max={700} />
-          <StatBar label="Energy" value={item.power} max={300} />
+          <StatBar label="Health" value={item.health} max={scale(800, item.health)} />
+          <StatBar label="Shields" value={item.shield} max={scale(800, item.shield)} />
+          <StatBar label="Armor" value={item.armor} max={scale(700, item.armor)} />
+          {item.power ? (
+            <StatBar label="Energy" value={item.power} max={scale(300, item.power)} />
+          ) : null}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
-          <span className="text-muted">
-            Sprint <span className="tabular text-fg">{item.sprint.toFixed(2)}</span>
-          </span>
-          <span className="text-muted">
-            Polarities <Polarities values={item.polarities} className="ml-2 align-middle" />
-          </span>
+          {item.sprint ? (
+            <span className="text-muted">
+              Sprint <span className="tabular text-fg">{item.sprint.toFixed(2)}</span>
+            </span>
+          ) : null}
+          {item.polarities.length ? (
+            <span className="text-muted">
+              Polarities <Polarities values={item.polarities} className="ml-2 align-middle" />
+            </span>
+          ) : null}
         </div>
         {item.passive ? <p className="mt-4 text-sm text-muted">{item.passive}</p> : null}
       </Panel>
-      <Panel title="Abilities">
-        <ol className="space-y-3">
-          {item.abilities.map((a, i) => (
-            <li key={a.name} className="rounded-lg bg-elevated p-3">
-              <p className="font-display text-sm text-accent">
-                {String(i + 1).padStart(2, "0")} {a.name}
-              </p>
-              <p className="mt-1 text-sm text-muted">{a.description.replace(/<[^>]+>/g, "")}</p>
-            </li>
-          ))}
-        </ol>
-      </Panel>
+      {item.abilities.length ? <AbilityList item={item} /> : null}
     </div>
+  );
+}
+
+function AbilityList({ item }: { item: WarframeItem }) {
+  return (
+    <Panel title="Abilities">
+      <ol className="space-y-3">
+        {item.abilities.map((a, i) => (
+          <li key={a.name} className="rounded-lg bg-elevated p-3">
+            <p className="font-display text-sm text-accent">
+              {String(i + 1).padStart(2, "0")} {a.name}
+            </p>
+            <p className="mt-1 text-sm text-muted">{a.description.replace(/<[^>]+>/g, "")}</p>
+          </li>
+        ))}
+      </ol>
+    </Panel>
   );
 }
 
@@ -160,7 +182,9 @@ function WeaponBody({ item }: { item: WeaponItem }) {
           <Stat label="Status" value={pct(item.status, 0)} />
           <Stat label="Fire rate" value={item.fireRate.toFixed(2)} />
           {item.mag != null ? <Stat label="Magazine" value={String(item.mag)} /> : null}
-          {item.reload != null ? <Stat label="Reload" value={`${item.reload.toFixed(2)}s`} /> : null}
+          {item.reload != null ? (
+            <Stat label="Reload" value={`${item.reload.toFixed(2)}s`} />
+          ) : null}
           {item.trigger ? <Stat label="Trigger" value={item.trigger} /> : null}
           <Stat label="Riven disp." value={item.riven.toFixed(2)} />
         </div>

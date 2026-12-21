@@ -32,7 +32,9 @@ export function CommandPalette({
 
   const frames = useMemo(() => {
     const list = codex.data?.warframes ?? [];
-    const filtered = query ? list.filter((f) => f.name.toLowerCase().includes(query)) : list.filter((f) => !f.isPrime);
+    const filtered = query
+      ? list.filter((f) => f.name.toLowerCase().includes(query))
+      : list.filter((f) => f.group === "warframe" && !f.isPrime);
     return filtered.slice(0, 20);
   }, [codex.data?.warframes, query]);
 
@@ -46,7 +48,9 @@ export function CommandPalette({
   const items = useMemo(() => {
     if (!query) return [];
     return (market.data ?? [])
-      .filter((i) => i.name.toLowerCase().includes(query) || i.slug.includes(query.replace(/ /g, "_")))
+      .filter(
+        (i) => i.name.toLowerCase().includes(query) || i.slug.includes(query.replace(/ /g, "_")),
+      )
       .slice(0, 20);
   }, [market.data, query]);
 

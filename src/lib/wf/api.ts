@@ -3,6 +3,7 @@ import type {
   Acquisition,
   CodexItem,
   DropSource,
+  FrameGroup,
   MarketItem,
   MarketOrder,
   Platform,
@@ -10,6 +11,7 @@ import type {
   RelicItem,
   RelicReward,
   WarframeItem,
+  WeaponGroup,
   WeaponItem,
   WorldSnapshot,
 } from "./types";
@@ -465,14 +467,42 @@ function cleanGameText(text: string) {
 
 const SLOT = /\|[A-Z][A-Z0-9_]*\|/;
 
+const FRAME_GROUPS: Record<string, FrameGroup | undefined> = {
+  Warframe: "warframe",
+  Archwing: "archwing",
+  Necramech: "necramech",
+  Sentinel: "companion",
+  Pets: "companion",
+};
+
+/** "Smeeta Kavat" -> "Kavat", "Helminth Charger" -> "Charger". */
+function petKind(name: string) {
+  return /(Kubrow|Kavat|Moa|Hound|Predasite|Vulpaphyla|Charger)$/i.exec(name)?.[1] ?? "Companion";
+}
+
+/** Pets and necramechs have no part drop tables, so say where each kind comes from. */
+const KNOWN_SOURCE: Record<string, string> = {
+  Kubrow: "Incubator · Kubrow egg",
+  Kavat: "Incubator · Kavat genetic code",
+  Moa: "Fortuna · Legs",
+  Hound: "Fortuna · Legs",
+  Predasite: "Necralisk · Son",
+  Vulpaphyla: "Necralisk · Son",
+  Charger: "Helminth",
+  Necramech: "Necraloid · Deimos",
+};
+
 function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): WarframeItem | null {
   const o = rec(raw);
   if (!o) return null;
   const name = str(o.name);
   if (!name) return null;
-  const type = str(o.type);
-  if (type && type !== "Warframe") return null;
-  if (/helminth/i.test(name)) return null;
+  const rawType = str(o.type) || "Warframe";
+  const group = FRAME_GROUPS[rawType];
+  if (!group) return null;
+  // Not collectable: the Helminth system entry, Venari, Laika, pet parts
+  if (o.masterable === false) return null;
+  const type = rawType === "Pets" ? petKind(name) : rawType;
   const abilities = arr(o.abilities).map((a) => {
     if (typeof a === "string") return { name: a, description: "" };
     const ab = rec(a) ?? {};
@@ -487,6 +517,7 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
   });
   return {
     kind: "warframe",
+    group,
     name,
     slug: slugify(name),
     uniqueName: str(o.uniqueName),
@@ -503,9 +534,14 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
     imageName: str(o.imageName),
     abilities,
     passive: cleanGameText(str(o.passiveDescription)) || undefined,
-    type: type || "Warframe",
-    acquisition: parseAcquisition(o, name),
+    type,
+    acquisition: withKnownSource(parseAcquisition(o, name), type),
   };
+}
+
+function withKnownSource(acquisition: Acquisition, type: string): Acquisition {
+  const source = KNOWN_SOURCE[type];
+  return source && !acquisition.sources.length ? { ...acquisition, summary: source } : acquisition;
 }
 
 const KEEP_DAMAGE = [
@@ -532,10 +568,17 @@ function asWeapon(raw: unknown): WeaponItem | null {
   if (!o) return null;
   const name = str(o.name);
   if (!name) return null;
-  const category = str(o.category);
-  if (["Arch-Gun", "Arch-Melee", "Pets", "Sentinels"].includes(category)) return null;
+  const rawCategory = str(o.category);
+  if (["Pets", "Sentinels"].includes(rawCategory)) return null;
   // Not collectable: Conclave copies of Zaw strikes, and Zaw grips and links
   if (o.masterable === false) return null;
+  const companion = str(o.type) === "Companion Weapon";
+  const group: WeaponGroup = companion
+    ? "companion"
+    : /^Arch-/.test(rawCategory)
+      ? "archwing"
+      : "weapon";
+  const category = companion ? "Companion" : rawCategory;
   const dmgRaw = rec(o.damage) ?? {};
   const damage: Record<string, number> = {};
   for (const key of KEEP_DAMAGE) {
@@ -544,6 +587,7 @@ function asWeapon(raw: unknown): WeaponItem | null {
   }
   return {
     kind: "weapon",
+    group,
     name,
     slug: slugify(name),
     uniqueName: str(o.uniqueName),
@@ -655,19 +699,22 @@ function resolveComponents(items: unknown[], parts: Map<string, Record<string, u
 }
 
 async function loadWfcdCodex() {
-  const [frames, primary, secondary, melee, components] = await Promise.all(
-    ["Warframes", "Primary", "Secondary", "Melee", "Components"].map((f) =>
-      getJson(`${WFCD_DATA}/${f}.json`),
-    ),
-  );
+  // Necramechs are in Warframes.json; companions and archwing gear have files of their own
+  const frameFiles = ["Warframes", "Sentinels", "Pets", "Archwing"];
+  const weaponFiles = ["Primary", "Secondary", "Melee", "SentinelWeapons", "Arch-Gun", "Arch-Melee"];
+  const [frameLists, weaponLists, components] = await Promise.all([
+    Promise.all(frameFiles.map((f) => getJson(`${WFCD_DATA}/${f}.json`))),
+    Promise.all(weaponFiles.map((f) => getJson(`${WFCD_DATA}/${f}.json`))),
+    getJson(`${WFCD_DATA}/Components.json`),
+  ]);
   const parts = new Map<string, Record<string, unknown>>();
   for (const c of arr(components)) {
     const o = rec(c);
     if (o && str(o.uniqueName)) parts.set(str(o.uniqueName), o);
   }
   return {
-    warframes: resolveComponents(arr(frames), parts),
-    weapons: resolveComponents([...arr(primary), ...arr(secondary), ...arr(melee)], parts),
+    warframes: resolveComponents(frameLists.flatMap(arr), parts),
+    weapons: resolveComponents(weaponLists.flatMap(arr), parts),
   };
 }
 
@@ -779,7 +826,7 @@ function onePerSlug<T extends WarframeItem | WeaponItem>(items: T[]): T[] {
 }
 
 async function loadCodex() {
-  return cached("codex-v9", 1000 * 60 * 60, async () => {
+  return cached("codex-v12", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),

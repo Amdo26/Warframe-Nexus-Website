@@ -156,8 +156,14 @@ export type Ability = {
   description: string;
 };
 
+/** Where an item sits in the Arsenal and Codex. */
+export type FrameGroup = "warframe" | "archwing" | "necramech" | "companion";
+export type WeaponGroup = "weapon" | "archwing" | "companion";
+
 export type WarframeItem = {
   kind: "warframe";
+  /** Warframes, plus anything else with a body: archwings, necramechs, sentinels, pets. */
+  group: FrameGroup;
   name: string;
   slug: string;
   uniqueName: string;
@@ -180,6 +186,8 @@ export type WarframeItem = {
 
 export type WeaponItem = {
   kind: "weapon";
+  /** Primary, secondary and melee are "weapon"; arch-guns and arch-melee "archwing". */
+  group: WeaponGroup;
   name: string;
   slug: string;
   uniqueName: string;

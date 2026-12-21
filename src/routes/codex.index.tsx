@@ -15,20 +15,22 @@ export const Route = createFileRoute("/codex/")({ component: CodexPage });
 function CodexPage() {
   const { data, isPending, error, refetch } = useCodex();
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState<"warframes" | "primary" | "secondary" | "melee">("warframes");
+  const [tabId, setTab] = useState<(typeof TABS)[number]["id"]>("warframes");
+  const tab = TABS.find((t) => t.id === tabId) ?? TABS[0];
   const query = q.trim().toLowerCase();
 
   const frames = useMemo(() => {
-    const list = data?.warframes ?? [];
-    return list.filter((f) => !query || f.name.toLowerCase().includes(query));
-  }, [data?.warframes, query]);
+    if (!("frames" in tab)) return [];
+    return (data?.warframes ?? []).filter(
+      (f) => f.group === tab.frames && (!query || f.name.toLowerCase().includes(query)),
+    );
+  }, [data?.warframes, query, tab]);
 
   const weapons = useMemo(() => {
-    const list = data?.weapons ?? [];
-    return list.filter((w) => {
-      if (tab === "primary" && w.category !== "Primary") return false;
-      if (tab === "secondary" && w.category !== "Secondary") return false;
-      if (tab === "melee" && w.category !== "Melee") return false;
+    if (!("weapons" in tab)) return [];
+    return (data?.weapons ?? []).filter((w) => {
+      if (w.group !== tab.weapons) return false;
+      if ("category" in tab && w.category !== tab.category) return false;
       if (query && !w.name.toLowerCase().includes(query) && !w.type.toLowerCase().includes(query)) {
         return false;
       }
@@ -36,12 +38,7 @@ function CodexPage() {
     });
   }, [data?.weapons, query, tab]);
 
-  const tabs = [
-    { id: "warframes" as const, label: "Warframes" },
-    { id: "primary" as const, label: "Primary" },
-    { id: "secondary" as const, label: "Secondary" },
-    { id: "melee" as const, label: "Melee" },
-  ];
+  const tabs = TABS;
 
   return (
     <div className="space-y-6">
@@ -64,7 +61,7 @@ function CodexPage() {
       <div className="flex flex-wrap gap-2">
         {tabs.map((t) => (
           <button key={t.id} type="button" onClick={() => setTab(t.id)}>
-            <Badge tone={tab === t.id ? "accent" : "outline"}>{t.label}</Badge>
+            <Badge tone={tabId === t.id ? "accent" : "outline"}>{t.label}</Badge>
           </button>
         ))}
       </div>
@@ -77,45 +74,67 @@ function CodexPage() {
             <Skeleton key={i} className="h-48" />
           ))}
         </div>
-      ) : tab === "warframes" ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
-          {frames.map((f) => (
-            <Link
-              key={f.slug}
-              to="/codex/$slug"
-              params={{ slug: f.slug }}
-              className="group rounded-xl bg-surface p-3 hairline transition-[box-shadow] duration-150 hover:shadow-[var(--shadow-border-hover)]"
-            >
-              <div className="aspect-square overflow-hidden rounded-md bg-elevated">
-                <ItemArt src={wfImage(f.imageName)} alt={f.name} className="size-full" />
-              </div>
-              <div className="mt-3 flex items-start justify-between gap-2">
-                <p className="font-display text-sm text-fg group-hover:text-accent">{f.name}</p>
-                {f.isPrime ? <Badge tone="accent">Prime</Badge> : null}
-              </div>
-              <p className="mt-1 tabular text-xs text-muted">
-                HP {f.health} · SH {f.shield} · AR {f.armor}
-              </p>
-              <AcquisitionLine summary={f.acquisition.summary} vaulted={f.acquisition.vaulted} />
-            </Link>
-          ))}
-        </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl bg-surface hairline">
-          <div className="hidden grid-cols-[1.6fr_7rem_7rem_minmax(8rem,1fr)] border-b border-border px-4 py-2 font-display text-[0.65rem] uppercase tracking-[0.16em] text-subtle md:grid">
-            <span>Weapon</span>
-            <span>Damage</span>
-            <span>MR</span>
-            <span>Acquisition</span>
-          </div>
-          {weapons.map((w) => (
-            <WeaponRow key={w.slug} weapon={w} />
-          ))}
+        <div className="space-y-6">
+          {frames.length ? (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+              {frames.map((f) => (
+                <Link
+                  key={f.slug}
+                  to="/codex/$slug"
+                  params={{ slug: f.slug }}
+                  className="group rounded-xl bg-surface p-3 hairline transition-[box-shadow] duration-150 hover:shadow-[var(--shadow-border-hover)]"
+                >
+                  <div className="aspect-square overflow-hidden rounded-md bg-elevated">
+                    <ItemArt src={wfImage(f.imageName)} alt={f.name} className="size-full" />
+                  </div>
+                  <div className="mt-3 flex items-start justify-between gap-2">
+                    <p className="font-display text-sm text-fg group-hover:text-accent">{f.name}</p>
+                    {f.isPrime ? <Badge tone="accent">Prime</Badge> : null}
+                  </div>
+                  <p className="mt-1 tabular text-xs text-muted">
+                    {f.group === "companion" ? `${f.type} · ` : ""}HP {f.health} · SH {f.shield} ·
+                    AR {f.armor}
+                  </p>
+                  <AcquisitionLine
+                    summary={f.acquisition.summary}
+                    vaulted={f.acquisition.vaulted}
+                  />
+                </Link>
+              ))}
+            </div>
+          ) : null}
+          {weapons.length ? (
+            <div className="overflow-hidden rounded-2xl bg-surface hairline">
+              <div className="hidden grid-cols-[1.6fr_7rem_7rem_minmax(8rem,1fr)] border-b border-border px-4 py-2 font-display text-[0.65rem] uppercase tracking-[0.16em] text-subtle md:grid">
+                <span>Weapon</span>
+                <span>Damage</span>
+                <span>MR</span>
+                <span>Acquisition</span>
+              </div>
+              {weapons.map((w) => (
+                <WeaponRow key={w.slug} weapon={w} />
+              ))}
+            </div>
+          ) : null}
+          {!frames.length && !weapons.length && !error ? (
+            <p className="text-sm text-muted">Nothing matches that search.</p>
+          ) : null}
         </div>
       )}
     </div>
   );
 }
+
+const TABS = [
+  { id: "warframes", label: "Warframes", frames: "warframe" },
+  { id: "primary", label: "Primary", weapons: "weapon", category: "Primary" },
+  { id: "secondary", label: "Secondary", weapons: "weapon", category: "Secondary" },
+  { id: "melee", label: "Melee", weapons: "weapon", category: "Melee" },
+  { id: "companions", label: "Companions", frames: "companion", weapons: "companion" },
+  { id: "archwing", label: "Archwing", frames: "archwing", weapons: "archwing" },
+  { id: "necramechs", label: "Necramechs", frames: "necramech" },
+] as const;
 
 function WeaponRow({ weapon }: { weapon: WeaponItem }) {
   return (

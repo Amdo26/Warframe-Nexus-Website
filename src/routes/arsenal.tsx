@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isMastered, isOwned, useHasHydrated, useNexus, type OwnedEntry } from "@/lib/stores";
 import { marketAsset, wfImage } from "@/lib/wf/format";
 import { useCodex, useMarketCatalog } from "@/lib/wf/hooks";
-import type { WarframeItem, WeaponItem } from "@/lib/wf/types";
+import type { FrameGroup, WarframeItem, WeaponGroup, WeaponItem } from "@/lib/wf/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/arsenal")({ component: ArsenalPage });
@@ -27,6 +27,51 @@ const FILTERS = [
 ] as const;
 
 type TrackFilter = (typeof FILTERS)[number]["id"];
+
+/** Arsenal tabs: which frame-like and weapon groups each one tracks. */
+const SECTIONS: {
+  id: string;
+  label: string;
+  frames?: FrameGroup;
+  weapons?: WeaponGroup;
+  bodyLabel?: string;
+  weaponLabel?: string;
+  categories?: string[];
+}[] = [
+  { id: "warframes", label: "Warframes", frames: "warframe" },
+  {
+    id: "weapons",
+    label: "Weapons",
+    weapons: "weapon",
+    categories: ["Primary", "Secondary", "Melee"],
+  },
+  {
+    id: "companions",
+    label: "Companions",
+    frames: "companion",
+    weapons: "companion",
+    bodyLabel: "Sentinels and pets",
+    weaponLabel: "Companion weapons",
+  },
+  {
+    id: "archwing",
+    label: "Archwing",
+    frames: "archwing",
+    weapons: "archwing",
+    bodyLabel: "Archwings",
+    weaponLabel: "Arch-guns and arch-melee",
+    categories: ["Arch-Gun", "Arch-Melee"],
+  },
+  { id: "necramechs", label: "Necramechs", frames: "necramech" },
+];
+
+function SectionTitle({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="font-display text-[0.7rem] uppercase tracking-[0.2em] text-subtle">
+      {children}
+    </h2>
+  );
+}
 type Marks = Map<string, OwnedEntry>;
 
 function matchesFilter(filter: TrackFilter, entry: OwnedEntry | undefined, isPrime: boolean) {
@@ -54,12 +99,19 @@ function ArsenalPage() {
   const weapons = codex.data?.weapons ?? [];
   const ownedMap: Marks = useMemo(() => new Map(owned.map((o) => [o.slug, o])), [owned]);
 
-  const count = (items: { slug: string }[], test: (e?: OwnedEntry) => boolean) =>
-    items.filter((i) => test(ownedMap.get(i.slug))).length;
-  const frameOwned = count(frames, isOwned);
-  const frameMastered = count(frames, isMastered);
-  const weaponOwned = count(weapons, isOwned);
-  const weaponMastered = count(weapons, isMastered);
+  const sections = SECTIONS.map((s) => {
+    const bodies = s.frames ? frames.filter((f) => f.group === s.frames) : [];
+    const arms = s.weapons ? weapons.filter((w) => w.group === s.weapons) : [];
+    const all = [...bodies, ...arms];
+    return {
+      ...s,
+      bodies,
+      arms,
+      total: all.length,
+      owned: hydrated ? all.filter((i) => isOwned(ownedMap.get(i.slug))).length : 0,
+      mastered: hydrated ? all.filter((i) => isMastered(ownedMap.get(i.slug))).length : 0,
+    };
+  });
 
   const toggleMark =
     (kind: "warframe" | "weapon") =>
@@ -79,26 +131,26 @@ function ArsenalPage() {
   return (
     <div className="space-y-6">
       <header>
-        <p className="font-display text-[0.7rem] uppercase tracking-[0.28em] text-accent">Companion</p>
+        <p className="font-display text-[0.7rem] uppercase tracking-[0.28em] text-accent">
+          Companion
+        </p>
         <h1 className="mt-1 font-display text-4xl tracking-[0.12em]">ARSENAL</h1>
         <p className="mt-2 max-w-2xl text-muted">
-          Collection tracker for every frame and weapon in the live Codex. Marks stay on this device.
+          Collection tracker for every warframe, weapon, companion, archwing and necramech in the
+          live Codex. Marks stay on this device.
         </p>
       </header>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <ProgressStat
-          label="Warframes"
-          owned={hydrated ? frameOwned : 0}
-          mastered={hydrated ? frameMastered : 0}
-          total={frames.length}
-        />
-        <ProgressStat
-          label="Weapons"
-          owned={hydrated ? weaponOwned : 0}
-          mastered={hydrated ? weaponMastered : 0}
-          total={weapons.length}
-        />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {sections.map((s) => (
+          <ProgressStat
+            key={s.id}
+            label={s.label}
+            owned={s.owned}
+            mastered={s.mastered}
+            total={s.total}
+          />
+        ))}
         <Stat label="Watchlist ducats" value={hydrated ? String(ducatTotal) : "—"} />
       </div>
 
@@ -108,37 +160,52 @@ function ArsenalPage() {
 
       <Tabs defaultValue="warframes">
         <TabsList className="flex h-auto w-full flex-wrap">
-          <TabsTrigger value="warframes">Warframes</TabsTrigger>
-          <TabsTrigger value="weapons">Weapons</TabsTrigger>
-          <TabsTrigger value="foundry">Foundry {hydrated && foundry.length ? `(${foundry.length})` : ""}</TabsTrigger>
-          <TabsTrigger value="watch">Watchlist {hydrated && watchlist.length ? `(${watchlist.length})` : ""}</TabsTrigger>
+          {SECTIONS.map((s) => (
+            <TabsTrigger key={s.id} value={s.id}>
+              {s.label}
+            </TabsTrigger>
+          ))}
+          <TabsTrigger value="foundry">
+            Foundry {hydrated && foundry.length ? `(${foundry.length})` : ""}
+          </TabsTrigger>
+          <TabsTrigger value="watch">
+            Watchlist {hydrated && watchlist.length ? `(${watchlist.length})` : ""}
+          </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="warframes" className="mt-4">
-          {codex.isPending ? (
-            <SkeletonGrid />
-          ) : (
-            <TrackerGrid
-              items={frames}
-              ownedMap={ownedMap}
-              hydrated={hydrated}
-              onToggle={toggleMark("warframe")}
-            />
-          )}
-        </TabsContent>
-
-        <TabsContent value="weapons" className="mt-4">
-          {codex.isPending ? (
-            <SkeletonGrid />
-          ) : (
-            <WeaponTracker
-              items={weapons}
-              ownedMap={ownedMap}
-              hydrated={hydrated}
-              onToggle={toggleMark("weapon")}
-            />
-          )}
-        </TabsContent>
+        {sections.map((s) => (
+          <TabsContent key={s.id} value={s.id} className="mt-4 space-y-8">
+            {codex.isPending ? (
+              <SkeletonGrid />
+            ) : (
+              <>
+                {s.frames ? (
+                  <section className="space-y-3">
+                    {s.weapons ? <SectionTitle>{s.bodyLabel}</SectionTitle> : null}
+                    <TrackerGrid
+                      items={s.bodies}
+                      ownedMap={ownedMap}
+                      hydrated={hydrated}
+                      onToggle={toggleMark("warframe")}
+                    />
+                  </section>
+                ) : null}
+                {s.weapons ? (
+                  <section className="space-y-3">
+                    {s.frames ? <SectionTitle>{s.weaponLabel}</SectionTitle> : null}
+                    <WeaponTracker
+                      items={s.arms}
+                      categories={s.categories}
+                      ownedMap={ownedMap}
+                      hydrated={hydrated}
+                      onToggle={toggleMark("weapon")}
+                    />
+                  </section>
+                ) : null}
+              </>
+            )}
+          </TabsContent>
+        ))}
 
         <TabsContent value="foundry" className="mt-4">
           <Panel title="Foundry queue">
@@ -151,7 +218,10 @@ function ArsenalPage() {
                   const weapon = weapons.find((x) => x.slug === f.slug);
                   const img = frame?.imageName || weapon?.imageName;
                   return (
-                    <li key={f.slug} className="flex items-center gap-3 rounded-md bg-elevated px-3 py-2">
+                    <li
+                      key={f.slug}
+                      className="flex items-center gap-3 rounded-md bg-elevated px-3 py-2"
+                    >
                       <div className="size-10 overflow-hidden rounded-sm bg-bg">
                         <ItemArt src={wfImage(img)} alt={f.name} className="size-full" />
                       </div>
@@ -197,9 +267,16 @@ function ArsenalPage() {
                 {watchlist.map((w) => {
                   const item = (market.data ?? []).find((i) => i.slug === w.slug);
                   return (
-                    <li key={w.slug} className="flex items-center gap-3 rounded-md bg-elevated px-3 py-2">
+                    <li
+                      key={w.slug}
+                      className="flex items-center gap-3 rounded-md bg-elevated px-3 py-2"
+                    >
                       <div className="size-10 overflow-hidden rounded-sm bg-bg">
-                        <ItemArt src={marketAsset(item?.thumb || item?.icon)} alt={w.name} className="size-full" />
+                        <ItemArt
+                          src={marketAsset(item?.thumb || item?.icon)}
+                          alt={w.name}
+                          className="size-full"
+                        />
                       </div>
                       <Link
                         to="/market/$slug"
@@ -219,7 +296,9 @@ function ArsenalPage() {
                 })}
               </ul>
             ) : (
-              <p className="text-sm text-muted">Star listings on the market to track platinum and ducats.</p>
+              <p className="text-sm text-muted">
+                Star listings on the market to track platinum and ducats.
+              </p>
             )}
           </Panel>
         </TabsContent>
@@ -268,7 +347,13 @@ function TrackerGrid({
 
   return (
     <div className="space-y-4">
-      <TrackerToolbar q={q} setQ={setQ} filter={filter} setFilter={setFilter} count={shown.length} />
+      <TrackerToolbar
+        q={q}
+        setQ={setQ}
+        filter={filter}
+        setFilter={setFilter}
+        count={shown.length}
+      />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
         {shown.map((f) => {
           const entry = hydrated ? ownedMap.get(f.slug) : undefined;
@@ -294,40 +379,48 @@ function TrackerGrid({
           );
         })}
       </div>
-      {shown.length === 0 ? <p className="text-sm text-muted">Nothing matches that filter.</p> : null}
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted">Nothing matches that filter.</p>
+      ) : null}
     </div>
   );
 }
 
 function WeaponTracker({
   items,
+  categories,
   ownedMap,
   hydrated,
   onToggle,
 }: {
   items: WeaponItem[];
+  /** Category chips to offer; none when the list has a single kind. */
+  categories?: string[];
   ownedMap: Marks;
   hydrated: boolean;
   onToggle: (item: WeaponItem, field: "owned" | "mastered") => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<TrackFilter>("all");
-  const [cat, setCat] = useState<"all" | "Primary" | "Secondary" | "Melee">("all");
+  const [cat, setCat] = useState("all");
   const query = q.trim().toLowerCase();
   const shown = items.filter((w) => {
     if (cat !== "all" && w.category !== cat) return false;
-    if (query && !w.name.toLowerCase().includes(query) && !w.type.toLowerCase().includes(query)) return false;
+    if (query && !w.name.toLowerCase().includes(query) && !w.type.toLowerCase().includes(query))
+      return false;
     return matchesFilter(filter, ownedMap.get(w.slug), w.isPrime);
   });
 
   return (
     <div className="space-y-4">
       <TrackerToolbar q={q} setQ={setQ} filter={filter} setFilter={setFilter} count={shown.length}>
-        {(["all", "Primary", "Secondary", "Melee"] as const).map((c) => (
-          <button key={c} type="button" onClick={() => setCat(c)}>
-            <Badge tone={cat === c ? "accent" : "outline"}>{c}</Badge>
-          </button>
-        ))}
+        {categories?.length
+          ? ["all", ...categories].map((c) => (
+              <button key={c} type="button" onClick={() => setCat(c)} aria-pressed={cat === c}>
+                <Badge tone={cat === c ? "accent" : "outline"}>{c}</Badge>
+              </button>
+            ))
+          : null}
       </TrackerToolbar>
       <div className="overflow-hidden rounded-2xl bg-surface hairline">
         {shown.slice(0, 180).map((w) => {
@@ -354,7 +447,9 @@ function WeaponTracker({
       {shown.length > 180 ? (
         <p className="text-xs text-subtle">Showing 180 of {shown.length} — narrow the search.</p>
       ) : null}
-      {shown.length === 0 ? <p className="text-sm text-muted">Nothing matches that filter.</p> : null}
+      {shown.length === 0 ? (
+        <p className="text-sm text-muted">Nothing matches that filter.</p>
+      ) : null}
     </div>
   );
 }
@@ -385,12 +480,19 @@ function TrackerToolbar({
       <div className="flex flex-wrap gap-2">
         {children}
         {FILTERS.map((f) => (
-          <button key={f.id} type="button" onClick={() => setFilter(f.id)} aria-pressed={filter === f.id}>
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFilter(f.id)}
+            aria-pressed={filter === f.id}
+          >
             <Badge tone={filter === f.id ? "accent" : "outline"}>{f.label}</Badge>
           </button>
         ))}
       </div>
-      <span className="font-display text-xs uppercase tracking-[0.16em] text-subtle">{count} listed</span>
+      <span className="font-display text-xs uppercase tracking-[0.16em] text-subtle">
+        {count} listed
+      </span>
     </div>
   );
 }
