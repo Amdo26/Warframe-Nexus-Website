@@ -39,7 +39,8 @@ async function cached<T>(
 
 async function getJson(url: string, headers?: Record<string, string>) {
   const res = await fetch(url, {
-    headers: { Accept: "application/json", ...headers },
+    // warframe.market answers 403 to Node's default "node" User-Agent, so name the client
+    headers: { Accept: "application/json", "User-Agent": "nexus-warframe-companion", ...headers },
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`Upstream ${res.status} for ${url}`);
