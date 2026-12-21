@@ -15,6 +15,13 @@ import type { WarframeItem, WeaponItem } from "./wf/types";
 
 export const PROFILE_URL = "https://api.warframe.com/cdn/getProfileViewingData.php";
 
+/** Starts the server's error message when the profile service refuses the server's request. */
+export const PROFILE_BLOCKED = "[profile-blocked]";
+
+export function profileUrl(accountId: string) {
+  return `${PROFILE_URL}?playerId=${accountId}`;
+}
+
 /** An account ID is 24 hex characters; pull one out of whatever was pasted (a log line, a URL). */
 export function findAccountId(text: string) {
   return /\b[0-9a-f]{24}\b/i.exec(text)?.[0]?.toLowerCase() ?? null;

@@ -18,7 +18,7 @@ import type {
 import { marketNameToSlug, normalizePlatform, slugify, worldPath } from "./format";
 import { loadWorldTables, OFFICIAL_WORLD_URL, parseOfficialWorld } from "./official-world";
 import { parseStarChart, STAR_CHART_URL } from "./star-chart";
-import { parseProfile, PROFILE_URL } from "../profile-import";
+import { parseProfile, PROFILE_BLOCKED, PROFILE_URL } from "../profile-import";
 
 type CacheEntry<T> = { at: number; data: T };
 const cache = new Map<string, CacheEntry<unknown>>();
@@ -1133,7 +1133,9 @@ export const getProfile = createServerFn({ method: "POST" })
         throw new Error("No Warframe account has that ID. Check it and try again.");
       }
       if (!res.ok)
-        throw new Error(`Warframe's profile service answered ${res.status}. Try again later.`);
+        // The service refuses lookups from some cloud servers (403 from Vercel); the panel then
+        // offers to read the profile in the player's own browser instead
+        throw new Error(`${PROFILE_BLOCKED} Warframe's profile service answered ${res.status}.`);
       return parseProfile(await res.json());
     }),
   );
