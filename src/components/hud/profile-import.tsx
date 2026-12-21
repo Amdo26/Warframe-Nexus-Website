@@ -230,13 +230,37 @@ export function ProfileImportPanel({
         <summary className="cursor-pointer text-muted hover:text-fg">
           Where do I find my account ID?
         </summary>
-        <p className="mt-2">
-          On PC, open the file <code className="text-fg">%LOCALAPPDATA%\Warframe\EE.log</code> in a
-          text editor and search for <code className="text-fg">Logged in</code>. The 24-character
-          code in brackets after your name is your account ID. You can paste the whole line here.
-          The ID is sent to Digital Extremes' profile service to read your profile, and remembered
-          on this device so you can sync again later.
-        </p>
+        <div className="mt-2 space-y-2">
+          <p>
+            Your account ID is a 24-character code of numbers and the letters a–f. Warframe doesn't
+            show it in game, and current versions no longer write it to the game's log either, so
+            for many players there's no easy way to find it.
+          </p>
+          <p>
+            Worth checking on PC: open{" "}
+            <code className="text-fg">%LOCALAPPDATA%\Warframe\EE.log</code> in a text editor and
+            search for <code className="text-fg">Logged in</code>. If the line ends with a code in
+            brackets, like{" "}
+            <code className="text-fg">Logged in YourName (5a1b2c3d4e5f60718293a4b5)</code>, that
+            code is your ID and you can paste the whole line here. If it ends with just your name,
+            your log doesn't have it.
+          </p>
+          <p>
+            Other codes in the log are mostly item IDs. The <code className="text-fg">mm=</code>{" "}
+            code next to your name looks like a matchmaking ID rather than your account ID, and the{" "}
+            <code className="text-fg">memberAccountId</code> codes belong to other players in your
+            squads.
+          </p>
+          <p>
+            Digital Extremes' profile service also refuses some requests, so even with the right ID
+            an import can fail for a while. If you can't import, mark your progress by hand and use
+            Save backup to keep it.
+          </p>
+          <p>
+            The ID is sent only to Digital Extremes' profile service, and is remembered on this
+            device so you can sync again later.
+          </p>
+        </div>
       </details>
     </div>
   );
