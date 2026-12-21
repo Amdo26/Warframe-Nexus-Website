@@ -54,6 +54,8 @@ export function formatCompactEta(ms: number) {
 
 export function wfImage(imageName?: string | null) {
   if (!imageName) return "";
+  // A few items (the Plexus) aren't in WFCD's image set and carry a full URL instead
+  if (/^https:\/\//.test(imageName)) return imageName;
   return `https://cdn.warframestat.us/img/${encodeURIComponent(imageName)}`;
 }
 

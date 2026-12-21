@@ -118,23 +118,29 @@ const GROUP_LABEL: Record<CodexItem["group"], string> = {
   companion: "Companion",
   amp: "Amp",
   kdrive: "K-Drive",
+  kitgun: "Kitgun",
+  railjack: "Railjack",
 };
 
 function WarframeBody({ item }: { item: WarframeItem }) {
   // Necramechs outclass warframes on every stat; widen the bars rather than pin them full
   const scale = (base: number, value: number) => Math.max(base, value);
+  // The Plexus has no health or armor, only polarities
+  const hasDefenses = item.health > 0 || item.shield > 0 || item.armor > 0;
   return (
     <div className="space-y-4">
       <AcquisitionPanel acquisition={item.acquisition} />
-      <Panel title="Defenses">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <StatBar label="Health" value={item.health} max={scale(800, item.health)} />
-          <StatBar label="Shields" value={item.shield} max={scale(800, item.shield)} />
-          <StatBar label="Armor" value={item.armor} max={scale(700, item.armor)} />
-          {item.power ? (
-            <StatBar label="Energy" value={item.power} max={scale(300, item.power)} />
-          ) : null}
-        </div>
+      <Panel title={hasDefenses ? "Defenses" : "Details"}>
+        {hasDefenses ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <StatBar label="Health" value={item.health} max={scale(800, item.health)} />
+            <StatBar label="Shields" value={item.shield} max={scale(800, item.shield)} />
+            <StatBar label="Armor" value={item.armor} max={scale(700, item.armor)} />
+            {item.power ? (
+              <StatBar label="Energy" value={item.power} max={scale(300, item.power)} />
+            ) : null}
+          </div>
+        ) : null}
         <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
           {item.sprint ? (
             <span className="text-muted">

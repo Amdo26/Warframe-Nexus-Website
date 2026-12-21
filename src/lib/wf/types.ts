@@ -157,8 +157,8 @@ export type Ability = {
 };
 
 /** Where an item sits in the Arsenal and Codex. */
-export type FrameGroup = "warframe" | "archwing" | "necramech" | "companion";
-export type WeaponGroup = "weapon" | "archwing" | "companion" | "amp" | "kdrive";
+export type FrameGroup = "warframe" | "archwing" | "necramech" | "companion" | "railjack";
+export type WeaponGroup = "weapon" | "archwing" | "companion" | "amp" | "kdrive" | "kitgun";
 
 export type WarframeItem = {
   kind: "warframe";

@@ -37,6 +37,8 @@ const SECTIONS: {
   bodyLabel?: string;
   weaponLabel?: string;
   categories?: string[];
+  /** Also track Railjack Intrinsic ranks. */
+  intrinsics?: boolean;
 }[] = [
   { id: "warframes", label: "Warframes", frames: "warframe" },
   {
@@ -65,7 +67,13 @@ const SECTIONS: {
   { id: "necramechs", label: "Necramechs", frames: "necramech" },
   { id: "amps", label: "Amps", weapons: "amp" },
   { id: "kdrives", label: "K-Drives", weapons: "kdrive" },
+  { id: "kitguns", label: "Kitguns", weapons: "kitgun" },
+  { id: "railjack", label: "Railjack", frames: "railjack", intrinsics: true },
 ];
+
+/** Railjack Intrinsic schools, 10 ranks each, 1,500 mastery per rank. */
+const INTRINSIC_SCHOOLS = ["Tactical", "Piloting", "Gunnery", "Engineering", "Command"];
+const INTRINSIC_MAX = 10;
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return (
@@ -94,6 +102,8 @@ function ArsenalPage() {
   const toggleFoundry = useNexus((s) => s.toggleFoundry);
   const toggleWatch = useNexus((s) => s.toggleWatch);
   const clearMarks = useNexus((s) => s.clearMarks);
+  const intrinsics = useNexus((s) => s.intrinsics);
+  const setIntrinsic = useNexus((s) => s.setIntrinsic);
   const codex = useCodex();
   const market = useMarketCatalog();
 
@@ -138,8 +148,9 @@ function ArsenalPage() {
         </p>
         <h1 className="mt-1 font-display text-4xl tracking-[0.12em]">ARSENAL</h1>
         <p className="mt-2 max-w-2xl text-muted">
-          Collection tracker for every warframe, weapon, companion, archwing, necramech, amp and
-          K-Drive in the live Codex. Marks stay on this device.
+          Collection tracker for everything that counts toward mastery in the live Codex: warframes,
+          weapons, companions, archwing, necramechs, amps, K-Drives, kitguns and Railjack. Marks
+          stay on this device.
         </p>
       </header>
 
@@ -151,6 +162,20 @@ function ArsenalPage() {
             owned={s.owned}
             mastered={s.mastered}
             total={s.total}
+            extra={
+              s.intrinsics
+                ? {
+                    label: "Intrinsics",
+                    value: hydrated
+                      ? INTRINSIC_SCHOOLS.reduce(
+                          (sum, school) => sum + (intrinsics[school] ?? 0),
+                          0,
+                        )
+                      : 0,
+                    total: INTRINSIC_SCHOOLS.length * INTRINSIC_MAX,
+                  }
+                : undefined
+            }
           />
         ))}
         <Stat label="Watchlist ducats" value={hydrated ? String(ducatTotal) : "—"} />
@@ -203,6 +228,9 @@ function ArsenalPage() {
                       onToggle={toggleMark("weapon")}
                     />
                   </section>
+                ) : null}
+                {s.intrinsics ? (
+                  <IntrinsicsPanel ranks={intrinsics} hydrated={hydrated} onSet={setIntrinsic} />
                 ) : null}
               </>
             )}
@@ -561,34 +589,112 @@ function ProgressStat({
   owned,
   mastered,
   total,
+  extra,
 }: {
   label: string;
   owned: number;
   mastered: number;
   total: number;
+  /** One more progress line, such as Railjack Intrinsic ranks. */
+  extra?: { label: string; value: number; total: number };
 }) {
-  const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
-  const row = (name: string, n: number, bar: string) => (
+  const row = (name: string, n: number, of: number, bar: string) => (
     <div className="mt-2">
       <div className="flex items-baseline justify-between text-xs">
         <span className="text-muted">{name}</span>
         <span className="tabular text-fg">
           {n}
-          <span className="text-subtle">/{total || "—"}</span>
-          <span className="ml-2 text-subtle">{total ? `${total - n} to go` : ""}</span>
+          <span className="text-subtle">/{of || "—"}</span>
+          <span className="ml-2 text-subtle">{of ? `${of - n} to go` : ""}</span>
         </span>
       </div>
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated">
-        <div className={cn("h-full", bar)} style={{ width: `${pct(n)}%` }} />
+        <div
+          className={cn("h-full", bar)}
+          style={{ width: `${of ? Math.round((n / of) * 100) : 0}%` }}
+        />
       </div>
     </div>
   );
   return (
     <div className="rounded-xl bg-surface p-4 hairline">
       <p className="font-display text-[0.62rem] uppercase tracking-[0.16em] text-subtle">{label}</p>
-      {row("Mastered", mastered, "bg-accent")}
-      {row("Owned", owned, "bg-muted")}
+      {row("Mastered", mastered, total, "bg-accent")}
+      {row("Owned", owned, total, "bg-muted")}
+      {extra ? row(extra.label, extra.value, extra.total, "bg-live") : null}
     </div>
+  );
+}
+
+function IntrinsicsPanel({
+  ranks,
+  hydrated,
+  onSet,
+}: {
+  ranks: Record<string, number>;
+  hydrated: boolean;
+  onSet: (school: string, rank: number) => void;
+}) {
+  const total = INTRINSIC_SCHOOLS.reduce((sum, s) => sum + (hydrated ? (ranks[s] ?? 0) : 0), 0);
+  const max = INTRINSIC_SCHOOLS.length * INTRINSIC_MAX;
+  return (
+    <Panel title="Railjack Intrinsics">
+      <p className="text-sm text-muted">
+        Each rank is worth 1,500 mastery. Set the rank you've reached in each school.
+      </p>
+      <ul className="mt-4 space-y-3">
+        {INTRINSIC_SCHOOLS.map((school) => {
+          const rank = hydrated ? (ranks[school] ?? 0) : 0;
+          return (
+            <li key={school} className="flex items-center gap-3">
+              <span className="w-28 shrink-0 font-display text-xs uppercase tracking-[0.14em] text-fg">
+                {school}
+              </span>
+              <button
+                type="button"
+                className="size-7 shrink-0 rounded-md bg-elevated text-muted hover:text-fg disabled:opacity-40"
+                onClick={() => onSet(school, rank - 1)}
+                disabled={rank <= 0}
+                aria-label={`Lower ${school} rank`}
+              >
+                −
+              </button>
+              <div className="flex flex-1 gap-1" role="group" aria-label={`${school} rank`}>
+                {Array.from({ length: INTRINSIC_MAX }, (_, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => onSet(school, rank === i + 1 ? i : i + 1)}
+                    aria-label={`Set ${school} to rank ${i + 1}`}
+                    aria-pressed={rank >= i + 1}
+                    className={cn(
+                      "h-3 flex-1 rounded-sm",
+                      rank >= i + 1 ? "bg-live" : "bg-elevated hover:bg-border-strong",
+                    )}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                className="size-7 shrink-0 rounded-md bg-elevated text-muted hover:text-fg disabled:opacity-40"
+                onClick={() => onSet(school, rank + 1)}
+                disabled={rank >= INTRINSIC_MAX}
+                aria-label={`Raise ${school} rank`}
+              >
+                +
+              </button>
+              <span className="w-12 shrink-0 text-right tabular text-sm text-fg">
+                {rank}/{INTRINSIC_MAX}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-4 text-xs text-subtle">
+        {total}/{max} ranks · {(total * 1500).toLocaleString()} of {(max * 1500).toLocaleString()}{" "}
+        mastery
+      </p>
+    </Panel>
   );
 }
 

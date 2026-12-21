@@ -49,6 +49,9 @@ type NexusState = {
     next: { owned?: boolean; mastered?: boolean },
   ) => void;
   clearMarks: (slug: string) => void;
+  /** Railjack Intrinsics: school -> rank (0-10). Each rank is worth 1,500 mastery. */
+  intrinsics: Record<string, number>;
+  setIntrinsic: (school: string, rank: number) => void;
   foundry: WishItem[];
   toggleFoundry: (item: WishItem) => void;
   /** Weeklies checklist: task id -> start (ms, UTC) of the period it was ticked in. */
@@ -127,12 +130,16 @@ export const useNexus = create<NexusState>()(
           mastered,
         };
         set({
-          owned: current
-            ? list.map((o) => (o.slug === item.slug ? entry : o))
-            : [entry, ...list],
+          owned: current ? list.map((o) => (o.slug === item.slug ? entry : o)) : [entry, ...list],
         });
       },
       clearMarks: (slug) => set({ owned: get().owned.filter((o) => o.slug !== slug) }),
+      intrinsics: {},
+      setIntrinsic: (school, rank) => {
+        keepStorage();
+        const clamped = Math.max(0, Math.min(10, Math.round(rank)));
+        set({ intrinsics: { ...get().intrinsics, [school]: clamped } });
+      },
       foundry: [],
       toggleFoundry: (item) => {
         const exists = get().foundry.some((w) => w.slug === item.slug);
@@ -201,7 +208,15 @@ export type NexusBackup = {
   exportedAt: string;
   data: Pick<
     NexusState,
-    "platform" | "owned" | "watchlist" | "foundry" | "checkDone" | "checkHidden" | "checkCustom" | "hideDone"
+    | "platform"
+    | "owned"
+    | "intrinsics"
+    | "watchlist"
+    | "foundry"
+    | "checkDone"
+    | "checkHidden"
+    | "checkCustom"
+    | "hideDone"
   >;
 };
 
@@ -215,6 +230,7 @@ export function exportBackup(): NexusBackup {
     data: {
       platform: s.platform,
       owned: s.owned,
+      intrinsics: s.intrinsics,
       watchlist: s.watchlist,
       foundry: s.foundry,
       checkDone: s.checkDone,
@@ -227,7 +243,8 @@ export function exportBackup(): NexusBackup {
 
 /**
  * Merge a backup into what this browser already has, so restoring never throws away
- * newer marks: an item is owned or mastered if either copy says so, lists are joined.
+ * newer marks: an item is owned or mastered if either copy says so, Intrinsics keep the
+ * higher rank, lists are joined.
  */
 export function importBackup(raw: unknown): { marks: number } {
   const root = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
@@ -246,21 +263,31 @@ export function importBackup(raw: unknown): { marks: number } {
     if (!cur) added++;
     marks.set(e.slug, { slug: e.slug, name: e.name, kind: e.kind ?? "item", owned, mastered });
   }
-  const join = <T,>(mine: T[], theirs: unknown, key: (t: T) => string) => {
+  const join = <T>(mine: T[], theirs: unknown, key: (t: T) => string) => {
     const seen = new Set(mine.map(key));
-    const extra = (Array.isArray(theirs) ? (theirs as T[]) : []).filter((t) => t && !seen.has(key(t)));
+    const extra = (Array.isArray(theirs) ? (theirs as T[]) : []).filter(
+      (t) => t && !seen.has(key(t)),
+    );
     return [...mine, ...extra];
   };
   const checkDone = { ...s.checkDone };
   for (const [id, at] of Object.entries(data.checkDone ?? {})) {
     if (typeof at === "number") checkDone[id] = Math.max(checkDone[id] ?? 0, at);
   }
+  const intrinsics = { ...s.intrinsics };
+  for (const [school, rank] of Object.entries(data.intrinsics ?? {})) {
+    if (typeof rank === "number")
+      intrinsics[school] = Math.max(intrinsics[school] ?? 0, Math.min(10, rank));
+  }
   useNexus.setState({
     owned: [...marks.values()],
+    intrinsics,
     watchlist: join(s.watchlist, data.watchlist, (w) => w.slug),
     foundry: join(s.foundry, data.foundry, (w) => w.slug),
     checkCustom: join(s.checkCustom, data.checkCustom, (t) => t.id),
-    checkHidden: [...new Set([...s.checkHidden, ...(Array.isArray(data.checkHidden) ? data.checkHidden : [])])],
+    checkHidden: [
+      ...new Set([...s.checkHidden, ...(Array.isArray(data.checkHidden) ? data.checkHidden : [])]),
+    ],
     checkDone,
   });
   return { marks: added };

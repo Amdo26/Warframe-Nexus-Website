@@ -566,6 +566,34 @@ const KEEP_DAMAGE = [
   "true",
 ];
 
+/**
+ * Modular gear gives mastery through one part each: an amp's prism, a K-Drive's deck, a
+ * kitgun's chamber (shared by its primary and secondary forms). Track that part and skip the
+ * rest. WFCD marks every amp part, and the Infested kitgun chambers, as non-masterable, so
+ * those are recognised by their path ("Barrel") rather than the flag.
+ */
+function modularPart(
+  o: Record<string, unknown>,
+): { group: WeaponGroup; category: string; type: string } | "skip" | null {
+  const type = str(o.type);
+  const path = str(o.uniqueName);
+  if (type === "Amp") {
+    return /Barrel/.test(path) ? { group: "amp", category: "Amp", type: "Amp prism" } : "skip";
+  }
+  if (type === "K-Drive Component") {
+    return o.masterable ? { group: "kdrive", category: "K-Drive", type: "K-Drive deck" } : "skip";
+  }
+  // Infested kitgun parts are filed as "Pistol" in Misc.json; real pistols such as the
+  // Spectra Vandal (path ".../CorpusModularPistol/...") are not in Misc
+  const infestedKitPart = type === "Pistol" && str(o.category) === "Misc" && /Modular/.test(path);
+  if (type === "Kitgun Component" || infestedKitPart) {
+    return /\/Barrels?\//.test(path)
+      ? { group: "kitgun", category: "Kitgun", type: "Kitgun chamber" }
+      : "skip";
+  }
+  return null;
+}
+
 function asWeapon(raw: unknown): WeaponItem | null {
   const o = rec(raw);
   if (!o) return null;
@@ -574,29 +602,23 @@ function asWeapon(raw: unknown): WeaponItem | null {
   const rawCategory = str(o.category);
   const rawType = str(o.type);
   if (["Pets", "Sentinels"].includes(rawCategory)) return null;
-  // An amp gives mastery through its prism. WFCD marks every amp part non-masterable,
-  // so pick out the prisms (the "Barrel" parts) and skip braces and scaffolds.
-  const ampPrism = rawType === "Amp" && /Barrel/.test(str(o.uniqueName));
-  if (rawType === "Amp" && !ampPrism) return null;
-  // Not collectable: Conclave copies of Zaw strikes, Zaw grips and links, K-Drive parts
-  // other than the deck
-  if (o.masterable === false && !ampPrism) return null;
+  const modular = modularPart(o);
+  if (modular === "skip") return null;
+  // Not collectable: Conclave copies of Zaw strikes, Zaw grips and links
+  if (o.masterable === false && !modular) return null;
   const companion = rawType === "Companion Weapon";
-  const kdrive = rawType === "K-Drive Component";
-  const group: WeaponGroup = ampPrism
-    ? "amp"
-    : kdrive
-      ? "kdrive"
-      : companion
-        ? "companion"
-        : /^Arch-/.test(rawCategory)
-          ? "archwing"
-          : "weapon";
-  const category = ampPrism ? "Amp" : kdrive ? "K-Drive" : companion ? "Companion" : rawCategory;
+  const group: WeaponGroup = modular
+    ? modular.group
+    : companion
+      ? "companion"
+      : /^Arch-/.test(rawCategory)
+        ? "archwing"
+        : "weapon";
+  const category = modular ? modular.category : companion ? "Companion" : rawCategory;
   const dmgRaw = rec(o.damage) ?? {};
   const damage: Record<string, number> = {};
-  // Amp prisms and K-Drive decks carry junk damage values (around 4e16) in the data
-  const realDamage = !ampPrism && !kdrive;
+  // Modular parts carry junk damage values (around 4e16) in the data
+  const realDamage = !modular;
   for (const key of KEEP_DAMAGE) {
     const n = num(dmgRaw[key]);
     if (realDamage && n > 0.01 && n < 1e7) damage[key] = Math.round(n * 10) / 10;
@@ -608,7 +630,7 @@ function asWeapon(raw: unknown): WeaponItem | null {
     slug: slugify(name),
     uniqueName: str(o.uniqueName),
     description: str(o.description).slice(0, 280),
-    type: ampPrism ? "Amp prism" : kdrive ? "K-Drive deck" : rawType,
+    type: modular ? modular.type : rawType,
     category,
     productCategory: str(o.productCategory),
     masteryReq: num(o.masteryReq),
@@ -729,8 +751,15 @@ async function loadWfcdCodex() {
     const o = rec(c);
     if (o && str(o.uniqueName)) parts.set(str(o.uniqueName), o);
   }
-  // Misc.json also holds capturas, ship parts and the like; keep only amps and K-Drives
-  const gear = arr(misc).filter((m) => ["Amp", "K-Drive Component"].includes(str(rec(m)?.type)));
+  // Misc.json also holds capturas, ship parts and the like; keep only modular gear parts
+  const gear = arr(misc).filter((m) => {
+    const o = rec(m);
+    const type = str(o?.type);
+    return (
+      ["Amp", "K-Drive Component", "Kitgun Component"].includes(type) ||
+      (type === "Pistol" && /Modular/.test(str(o?.uniqueName)))
+    );
+  });
   return {
     warframes: resolveComponents(frameLists.flatMap(arr), parts),
     weapons: resolveComponents([...weaponLists.flatMap(arr), ...gear], parts),
@@ -844,8 +873,34 @@ function onePerSlug<T extends WarframeItem | WeaponItem>(items: T[]): T[] {
   return [...best.values()];
 }
 
+/**
+ * The Railjack's Plexus ranks to 30 like a warframe and counts for mastery, but no item feed
+ * lists it, so it is described here. Railjack armaments give no mastery and are not tracked.
+ */
+const PLEXUS: WarframeItem = {
+  kind: "warframe",
+  group: "railjack",
+  name: "Plexus",
+  slug: "plexus",
+  uniqueName: "/Lotus/Types/Game/CrewShip/RailJack/DefaultHarness",
+  description:
+    "The Railjack's modding system. It ranks up during Railjack missions to Rank 30 and can take Forma.",
+  health: 0,
+  shield: 0,
+  armor: 0,
+  power: 0,
+  sprint: 0,
+  masteryReq: 0,
+  polarities: ["vazarin", "madurai", "naramon"],
+  isPrime: false,
+  imageName: "https://wiki.warframe.com/images/Plexus.png",
+  abilities: [],
+  type: "Plexus",
+  acquisition: { vaulted: false, sources: [], summary: "The Archwing quest" },
+};
+
 async function loadCodex() {
-  return cached("codex-v14", 1000 * 60 * 60, async () => {
+  return cached("codex-v16", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),
@@ -867,7 +922,7 @@ async function loadCodex() {
     const fallback = parse(stat);
     const passives = wiki.status === "fulfilled" ? wiki.value : new Map<string, string>();
     return {
-      warframes: joinDuoFrames(mergeItems(fresh.warframes, fallback.warframes)).map((f) => {
+      warframes: [...joinDuoFrames(mergeItems(fresh.warframes, fallback.warframes)), PLEXUS].map((f) => {
         const name = f.name.toLowerCase();
         // A Prime shares its base frame's passive, which covers Primes the wiki hasn't added yet
         const passive = [
