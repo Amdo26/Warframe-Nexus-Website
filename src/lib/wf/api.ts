@@ -534,6 +534,8 @@ function asWeapon(raw: unknown): WeaponItem | null {
   if (!name) return null;
   const category = str(o.category);
   if (["Arch-Gun", "Arch-Melee", "Pets", "Sentinels"].includes(category)) return null;
+  // Not collectable: Conclave copies of Zaw strikes, and Zaw grips and links
+  if (o.masterable === false) return null;
   const dmgRaw = rec(o.damage) ?? {};
   const damage: Record<string, number> = {};
   for (const key of KEEP_DAMAGE) {
@@ -757,11 +759,27 @@ function mergeItems<T extends WarframeItem | WeaponItem>(fresh: T[], fallback: T
   });
   const seen = new Set(merged.map((i) => i.slug));
   for (const item of old.values()) if (!seen.has(item.slug)) merged.push(item);
-  return merged.sort((a, b) => a.name.localeCompare(b.name));
+  return onePerSlug(merged).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Pages and collection marks are keyed by slug, so two entries with one name are one item
+ * to the player (Grimoire is listed again as the Doppelganger's copy). Keep the real one:
+ * not a copy, and with the most acquisition data.
+ */
+function onePerSlug<T extends WarframeItem | WeaponItem>(items: T[]): T[] {
+  const copy = /Doppelganger|PvPVariant|Conclave/i;
+  const score = (i: T) => (copy.test(i.uniqueName) ? 0 : 1000) + i.acquisition.sources.length;
+  const best = new Map<string, T>();
+  for (const item of items) {
+    const prev = best.get(item.slug);
+    if (!prev || score(item) > score(prev)) best.set(item.slug, item);
+  }
+  return [...best.values()];
 }
 
 async function loadCodex() {
-  return cached("codex-v8", 1000 * 60 * 60, async () => {
+  return cached("codex-v9", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),
