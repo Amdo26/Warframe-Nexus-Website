@@ -55,6 +55,10 @@ type NexusState = {
    */
   intrinsics: Record<string, number>;
   setIntrinsic: (school: string, rank: number) => void;
+  /** Star Chart node ID -> bits: 1 = cleared, 2 = cleared on the Steel Path. */
+  starChart: Record<string, number>;
+  /** Turn one progress bit on or off for many nodes at once (a whole planet). */
+  setChartNodes: (ids: string[], bit: number, on: boolean) => void;
   foundry: WishItem[];
   toggleFoundry: (item: WishItem) => void;
   /** Weeklies checklist: task id -> start (ms, UTC) of the period it was ticked in. */
@@ -143,6 +147,17 @@ export const useNexus = create<NexusState>()(
         const clamped = Math.max(0, Math.min(10, Math.round(rank)));
         set({ intrinsics: { ...get().intrinsics, [school]: clamped } });
       },
+      starChart: {},
+      setChartNodes: (ids, bit, on) => {
+        keepStorage();
+        const next = { ...get().starChart };
+        for (const id of ids) {
+          const value = on ? (next[id] ?? 0) | bit : (next[id] ?? 0) & ~bit;
+          if (value) next[id] = value;
+          else delete next[id];
+        }
+        set({ starChart: next });
+      },
       foundry: [],
       toggleFoundry: (item) => {
         const exists = get().foundry.some((w) => w.slug === item.slug);
@@ -214,6 +229,7 @@ export type NexusBackup = {
     | "platform"
     | "owned"
     | "intrinsics"
+    | "starChart"
     | "watchlist"
     | "foundry"
     | "checkDone"
@@ -234,6 +250,7 @@ export function exportBackup(): NexusBackup {
       platform: s.platform,
       owned: s.owned,
       intrinsics: s.intrinsics,
+      starChart: s.starChart,
       watchlist: s.watchlist,
       foundry: s.foundry,
       checkDone: s.checkDone,
@@ -246,7 +263,8 @@ export function exportBackup(): NexusBackup {
 
 /**
  * Merge a backup into what this browser already has, so restoring never throws away
- * newer marks: an item is owned or mastered if either copy says so, Intrinsics keep the
+ * newer marks: an item is owned or mastered if either copy says so, a Star Chart node is
+ * cleared if either copy cleared it, Intrinsics keep the
  * higher rank, lists are joined.
  */
 export function importBackup(raw: unknown): { marks: number } {
@@ -282,9 +300,14 @@ export function importBackup(raw: unknown): { marks: number } {
     if (typeof rank === "number")
       intrinsics[school] = Math.max(intrinsics[school] ?? 0, Math.min(10, rank));
   }
+  const starChart = { ...s.starChart };
+  for (const [id, bits] of Object.entries(data.starChart ?? {})) {
+    if (typeof bits === "number") starChart[id] = (starChart[id] ?? 0) | (bits & 3);
+  }
   useNexus.setState({
     owned: [...marks.values()],
     intrinsics,
+    starChart,
     watchlist: join(s.watchlist, data.watchlist, (w) => w.slug),
     foundry: join(s.foundry, data.foundry, (w) => w.slug),
     checkCustom: join(s.checkCustom, data.checkCustom, (t) => t.id),

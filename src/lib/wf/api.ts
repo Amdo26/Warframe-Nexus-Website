@@ -17,6 +17,7 @@ import type {
 } from "./types";
 import { marketNameToSlug, normalizePlatform, slugify, worldPath } from "./format";
 import { loadWorldTables, OFFICIAL_WORLD_URL, parseOfficialWorld } from "./official-world";
+import { parseStarChart, STAR_CHART_URL } from "./star-chart";
 
 type CacheEntry<T> = { at: number; data: T };
 const cache = new Map<string, CacheEntry<unknown>>();
@@ -1054,6 +1055,17 @@ export const getRecentOrders = createServerFn({ method: "POST" })
     }
     return tape;
   });
+
+export const getStarChart = createServerFn({ method: "POST" }).handler(async () =>
+  cached("star-chart", 1000 * 60 * 60 * 12, async () => {
+    const res = await fetch(STAR_CHART_URL, {
+      headers: { "User-Agent": "nexus-warframe-companion" },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) throw new Error(`Upstream ${res.status} for Star Chart data`);
+    return parseStarChart(await res.text());
+  }),
+);
 
 export const getRelics = createServerFn({ method: "POST" }).handler(async () => {
   return cached("relics", 1000 * 60 * 60 * 12, async () => {

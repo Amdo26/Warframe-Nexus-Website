@@ -11,7 +11,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isMastered, isOwned, useHasHydrated, useNexus, type OwnedEntry } from "@/lib/stores";
 import { marketAsset, wfImage } from "@/lib/wf/format";
-import { useCodex, useMarketCatalog } from "@/lib/wf/hooks";
+import { useCodex, useMarketCatalog, useStarChart } from "@/lib/wf/hooks";
+import { StarChartTracker } from "@/components/hud/star-chart";
+import { chartTotals, type ChartTotals } from "@/lib/wf/star-chart";
 import type { FrameGroup, WarframeItem, WeaponGroup, WeaponItem } from "@/lib/wf/types";
 import { cn } from "@/lib/utils";
 
@@ -125,6 +127,9 @@ function ArsenalPage() {
   const clearMarks = useNexus((s) => s.clearMarks);
   const intrinsics = useNexus((s) => s.intrinsics);
   const setIntrinsic = useNexus((s) => s.setIntrinsic);
+  const starChart = useNexus((s) => s.starChart);
+  const setChartNodes = useNexus((s) => s.setChartNodes);
+  const chart = useStarChart();
   const codex = useCodex();
   const market = useMarketCatalog();
 
@@ -194,6 +199,9 @@ function ArsenalPage() {
             }
           />
         ))}
+        <StarChartStat
+          totals={chart.data ? chartTotals(chart.data, hydrated ? starChart : {}) : null}
+        />
         <Stat label="Watchlist ducats" value={hydrated ? String(ducatTotal) : "—"} />
       </div>
 
@@ -208,6 +216,7 @@ function ArsenalPage() {
               {s.label}
             </TabsTrigger>
           ))}
+          <TabsTrigger value="starchart">Star Chart</TabsTrigger>
           <TabsTrigger value="foundry">
             Foundry {hydrated && foundry.length ? `(${foundry.length})` : ""}
           </TabsTrigger>
@@ -257,6 +266,21 @@ function ArsenalPage() {
             )}
           </TabsContent>
         ))}
+
+        <TabsContent value="starchart" className="mt-4">
+          {chart.error ? (
+            <StatusNote error={chart.error} onRetry={() => void chart.refetch()} />
+          ) : chart.data ? (
+            <StarChartTracker
+              nodes={chart.data}
+              progress={starChart}
+              hydrated={hydrated}
+              onSet={setChartNodes}
+            />
+          ) : (
+            <SkeletonGrid />
+          )}
+        </TabsContent>
 
         <TabsContent value="foundry" className="mt-4">
           <Panel title="Foundry queue">
@@ -605,6 +629,67 @@ function MarkButton({
   );
 }
 
+function ProgressRow({
+  name,
+  value,
+  total,
+  bar,
+}: {
+  name: string;
+  value: number;
+  total: number;
+  bar: string;
+}) {
+  return (
+    <div className="mt-2">
+      <div className="flex items-baseline justify-between text-xs">
+        <span className="text-muted">{name}</span>
+        <span className="tabular text-fg">
+          {value.toLocaleString()}
+          <span className="text-subtle">/{total ? total.toLocaleString() : "—"}</span>
+          <span className="ml-2 text-subtle">
+            {total ? `${(total - value).toLocaleString()} to go` : ""}
+          </span>
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated">
+        <div
+          className={cn("h-full", bar)}
+          style={{ width: `${total ? Math.round((value / total) * 100) : 0}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function StarChartStat({ totals }: { totals: ChartTotals | null }) {
+  return (
+    <div className="rounded-xl bg-surface p-4 hairline">
+      <p className="font-display text-[0.62rem] uppercase tracking-[0.16em] text-subtle">
+        Star Chart
+      </p>
+      <ProgressRow
+        name="Nodes"
+        value={totals?.nodes.done ?? 0}
+        total={totals?.nodes.total ?? 0}
+        bar="bg-accent"
+      />
+      <ProgressRow
+        name="Junctions"
+        value={totals?.junctions.done ?? 0}
+        total={totals?.junctions.total ?? 0}
+        bar="bg-muted"
+      />
+      <ProgressRow
+        name="Steel Path mastery"
+        value={totals?.steel.mastery ?? 0}
+        total={totals?.steel.maxMastery ?? 0}
+        bar="bg-live"
+      />
+    </div>
+  );
+}
+
 function ProgressStat({
   label,
   owned,
@@ -620,22 +705,7 @@ function ProgressStat({
   extra?: { label: string; value: number; total: number };
 }) {
   const row = (name: string, n: number, of: number, bar: string) => (
-    <div className="mt-2">
-      <div className="flex items-baseline justify-between text-xs">
-        <span className="text-muted">{name}</span>
-        <span className="tabular text-fg">
-          {n}
-          <span className="text-subtle">/{of || "—"}</span>
-          <span className="ml-2 text-subtle">{of ? `${of - n} to go` : ""}</span>
-        </span>
-      </div>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated">
-        <div
-          className={cn("h-full", bar)}
-          style={{ width: `${of ? Math.round((n / of) * 100) : 0}%` }}
-        />
-      </div>
-    </div>
+    <ProgressRow name={name} value={n} total={of} bar={bar} />
   );
   return (
     <div className="rounded-xl bg-surface p-4 hairline">

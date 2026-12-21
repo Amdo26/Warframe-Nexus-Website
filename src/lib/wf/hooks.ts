@@ -8,6 +8,7 @@ import {
   getMarketOrders,
   getRecentOrders,
   getRelics,
+  getStarChart,
   getWorldState,
 } from "./api";
 
@@ -88,6 +89,15 @@ export function useRecentOrders() {
     queryFn: () => getRecentOrders({ data: { platform } }),
     refetchInterval: 45_000,
     staleTime: 20_000,
+    enabled: typeof window !== "undefined",
+  });
+}
+
+export function useStarChart() {
+  return useQuery({
+    queryKey: ["star-chart"],
+    queryFn: () => getStarChart(),
+    staleTime: 1000 * 60 * 60,
     enabled: typeof window !== "undefined",
   });
 }
