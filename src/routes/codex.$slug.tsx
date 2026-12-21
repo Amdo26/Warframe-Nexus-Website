@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusNote } from "@/components/hud/world-bits";
-import { isMastered, isOwned, useNexus } from "@/lib/stores";
+import { isMastered, isOwned, isRank40, useNexus } from "@/lib/stores";
 import { formatNumber, marketNameToSlug, pct, wfImage, wikiUrl } from "@/lib/wf/format";
 import { useCodexItem } from "@/lib/wf/hooks";
 import type { CodexItem, WarframeItem, WeaponItem } from "@/lib/wf/types";
@@ -38,6 +38,8 @@ function CodexDetail() {
   const marks = owned.find((o) => o.slug === data.slug);
   const hasIt = isOwned(marks);
   const masteredIt = isMastered(marks);
+  const rank40It = isRank40(marks);
+  const canRank40 = data.maxRank >= 40;
   const item = { slug: data.slug, name: data.name, kind: data.kind };
   const inFoundry = foundry.some((o) => o.slug === data.slug);
   const marketSlug = marketNameToSlug(data.name);
@@ -61,6 +63,7 @@ function CodexDetail() {
             {data.isPrime ? <Badge tone="accent">Prime</Badge> : null}
             {data.acquisition.vaulted ? <Badge tone="live">Vaulted</Badge> : null}
             <Badge tone="outline">MR {data.masteryReq}</Badge>
+            {canRank40 ? <Badge tone="outline">Max rank 40</Badge> : null}
             {"type" in data ? <Badge tone="outline">{data.type}</Badge> : null}
           </div>
           <p className="mt-3 text-sm text-muted">{data.description}</p>
@@ -83,6 +86,18 @@ function CodexDetail() {
               {masteredIt ? <Check className="size-3.5" /> : null}
               {masteredIt ? "Mastered" : "Mark mastered"}
             </Button>
+            {canRank40 ? (
+              <Button
+                variant={rank40It ? "secondary" : "outline"}
+                size="sm"
+                aria-pressed={rank40It}
+                title="Ranked past 30 to 40 with Forma"
+                onClick={() => markProgress(item, { rank40: !rank40It })}
+              >
+                {rank40It ? <Check className="size-3.5" /> : null}
+                {rank40It ? "Rank 40" : "Mark rank 40"}
+              </Button>
+            ) : null}
             <Button
               variant={inFoundry ? "secondary" : "outline"}
               size="sm"

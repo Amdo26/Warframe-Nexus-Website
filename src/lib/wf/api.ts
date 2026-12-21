@@ -532,6 +532,8 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
     power: num(o.power),
     sprint: num(o.sprintSpeed ?? o.sprint),
     masteryReq: num(o.masteryReq),
+    // Necramechs rank to 40 with Forma; the data only flags weapons (maxLevelCap)
+    maxRank: group === "necramech" ? 40 : num(o.maxLevelCap) || 30,
     polarities: arr(o.polarities).map((p) => str(p)).filter(Boolean),
     aura: str(o.aura) || undefined,
     isPrime: bool(o.isPrime) || /prime/i.test(name),
@@ -635,6 +637,7 @@ function asWeapon(raw: unknown): WeaponItem | null {
     category,
     productCategory: str(o.productCategory),
     masteryReq: num(o.masteryReq),
+    maxRank: num(o.maxLevelCap) || 30,
     totalDamage: Math.round(num(o.totalDamage) * 10) / 10,
     critChance: num(o.criticalChance),
     critMult: num(o.criticalMultiplier),
@@ -892,6 +895,7 @@ const PLEXUS: WarframeItem = {
   power: 0,
   sprint: 0,
   masteryReq: 0,
+  maxRank: 30,
   polarities: ["vazarin", "madurai", "naramon"],
   isPrime: false,
   imageName: "https://wiki.warframe.com/images/Plexus.png",
@@ -901,7 +905,7 @@ const PLEXUS: WarframeItem = {
 };
 
 async function loadCodex() {
-  return cached("codex-v16", 1000 * 60 * 60, async () => {
+  return cached("codex-v17", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),

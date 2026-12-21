@@ -174,6 +174,8 @@ export type WarframeItem = {
   power: number;
   sprint: number;
   masteryReq: number;
+  /** Highest rank: 30, or 40 for Kuva, Tenet and Coda weapons, the Paracesis and necramechs. */
+  maxRank: number;
   polarities: string[];
   aura?: string;
   isPrime: boolean;
@@ -199,6 +201,8 @@ export type WeaponItem = {
   category: string;
   productCategory: string;
   masteryReq: number;
+  /** Highest rank: 30, or 40 for Kuva, Tenet and Coda weapons, the Paracesis and necramechs. */
+  maxRank: number;
   totalDamage: number;
   critChance: number;
   critMult: number;

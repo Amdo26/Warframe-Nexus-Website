@@ -7,7 +7,7 @@
  *    archwing weapons
  *  - 1,500 per Railjack or Drifter Intrinsic rank; Star Chart nodes vary; Junctions 1,000
  * Kuva, Tenet and Coda weapons, the Paracesis and necramechs can go past 30 to 40 with
- * Forma (4,000 and 8,000); a "mastered" mark means rank 30, so that extra isn't counted.
+ * Forma (4,000 and 8,000); a "mastered" mark means rank 30 and a "rank 40" mark the rest.
  *
  * Rank N needs 2,500 × N² points up to MR 30 (2,250,000). Each Legendary rank after that
  * needs another 147,500.
@@ -15,17 +15,27 @@
 
 import type { FrameGroup, WeaponGroup } from "@/lib/wf/types";
 
-export const FRAME_MASTERY = 6000;
-export const WEAPON_MASTERY = 3000;
+/** Mastery per rank gained: 200 for frame-like gear, 100 for weapons. */
+export const FRAME_RANK_MASTERY = 200;
+export const WEAPON_RANK_MASTERY = 100;
 export const INTRINSIC_RANK_MASTERY = 1500;
 
 const MR30 = 2500 * 30 * 30;
 const LEGENDARY_STEP = 147500;
 
-export function itemMastery(group: FrameGroup | WeaponGroup, kind: "warframe" | "weapon") {
-  // Frame-like groups give 6,000; K-Drive decks are filed with weapons but rank like a frame
-  if (kind === "warframe" || group === "kdrive") return FRAME_MASTERY;
-  return WEAPON_MASTERY;
+/**
+ * Mastery for ranking an item to `rank`: 30 gives 6,000 (frame-like) or 3,000 (weapon); 40,
+ * for items that can go that far, gives 8,000 or 4,000.
+ */
+export function itemMastery(
+  group: FrameGroup | WeaponGroup,
+  kind: "warframe" | "weapon",
+  rank = 30,
+) {
+  // K-Drive decks are filed with weapons but rank like a frame
+  const perRank =
+    kind === "warframe" || group === "kdrive" ? FRAME_RANK_MASTERY : WEAPON_RANK_MASTERY;
+  return perRank * rank;
 }
 
 /** Points needed to reach a rank (0 for unranked). Ranks above 30 are Legendary. */

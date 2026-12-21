@@ -78,8 +78,8 @@ export function MasteryOverview({ sources, ready }: { sources: MasterySource[]; 
 
       <p className="mt-4 text-xs text-subtle">
         Worked out from your marks, so it shows the rank your marked progress adds up to. A mastered
-        item counts as rank 30; Kuva, Tenet and Coda weapons, the Paracesis and necramechs can give
-        more after Forma to rank 40, which isn't counted.
+        item counts as rank 30. Kuva, Tenet and Coda weapons, the Paracesis and necramechs can go to
+        rank 40 with Forma; mark them R40 to count the extra 1,000 (2,000 for a necramech).
       </p>
     </section>
   );

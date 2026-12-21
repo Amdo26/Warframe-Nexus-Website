@@ -20,7 +20,13 @@ export type OwnedEntry = {
   kind: "warframe" | "weapon" | "item";
   owned?: boolean;
   mastered: boolean;
+  /** Taken past 30 to rank 40 with Forma (Kuva, Tenet and Coda weapons, necramechs...). */
+  rank40?: boolean;
 };
+
+export function isRank40(entry?: Pick<OwnedEntry, "rank40"> | null) {
+  return Boolean(entry?.rank40);
+}
 
 export function isOwned(entry?: Pick<OwnedEntry, "owned"> | null) {
   return Boolean(entry) && entry?.owned !== false;
@@ -43,10 +49,13 @@ type NexusState = {
   watchlist: WishItem[];
   toggleWatch: (item: WishItem) => void;
   owned: OwnedEntry[];
-  /** Set either mark; the other keeps its value. An item with neither mark is dropped. */
+  /**
+   * Set any mark; the others keep their value. Rank 40 implies mastered, and unmastering clears
+   * rank 40. An item with no marks is dropped.
+   */
   markProgress: (
     item: Pick<OwnedEntry, "slug" | "name" | "kind">,
-    next: { owned?: boolean; mastered?: boolean },
+    next: { owned?: boolean; mastered?: boolean; rank40?: boolean },
   ) => void;
   clearMarks: (slug: string) => void;
   /**
@@ -124,7 +133,9 @@ export const useNexus = create<NexusState>()(
         const list = get().owned;
         const current = list.find((o) => o.slug === item.slug);
         const owned = next.owned ?? isOwned(current);
-        const mastered = next.mastered ?? isMastered(current);
+        // Rank 40 comes after rank 30: setting it masters the item, unmastering clears it
+        const rank40 = next.mastered === false ? false : (next.rank40 ?? isRank40(current));
+        const mastered = rank40 || (next.mastered ?? isMastered(current));
         if (!owned && !mastered) {
           set({ owned: list.filter((o) => o.slug !== item.slug) });
           return;
@@ -135,6 +146,7 @@ export const useNexus = create<NexusState>()(
           kind: item.kind,
           owned,
           mastered,
+          ...(rank40 ? { rank40 } : {}),
         };
         set({
           owned: current ? list.map((o) => (o.slug === item.slug ? entry : o)) : [entry, ...list],
@@ -280,9 +292,17 @@ export function importBackup(raw: unknown): { marks: number } {
     if (!e || typeof e.slug !== "string" || typeof e.name !== "string") continue;
     const cur = marks.get(e.slug);
     const owned = isOwned(cur) || isOwned(e);
-    const mastered = isMastered(cur) || isMastered(e);
+    const rank40 = isRank40(cur) || isRank40(e);
+    const mastered = rank40 || isMastered(cur) || isMastered(e);
     if (!cur) added++;
-    marks.set(e.slug, { slug: e.slug, name: e.name, kind: e.kind ?? "item", owned, mastered });
+    marks.set(e.slug, {
+      slug: e.slug,
+      name: e.name,
+      kind: e.kind ?? "item",
+      owned,
+      mastered,
+      ...(rank40 ? { rank40 } : {}),
+    });
   }
   const join = <T>(mine: T[], theirs: unknown, key: (t: T) => string) => {
     const seen = new Set(mine.map(key));

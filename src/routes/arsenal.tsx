@@ -9,7 +9,14 @@ import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { isMastered, isOwned, useHasHydrated, useNexus, type OwnedEntry } from "@/lib/stores";
+import {
+  isMastered,
+  isOwned,
+  isRank40,
+  useHasHydrated,
+  useNexus,
+  type OwnedEntry,
+} from "@/lib/stores";
 import { marketAsset, wfImage } from "@/lib/wf/format";
 import { useCodex, useMarketCatalog, useStarChart } from "@/lib/wf/hooks";
 import { StarChartTracker } from "@/components/hud/star-chart";
@@ -28,6 +35,7 @@ const FILTERS = [
   { id: "owned", label: "Owned" },
   { id: "mastered", label: "Mastered" },
   { id: "prime", label: "Prime" },
+  { id: "rank40", label: "Rank 40 to do" },
 ] as const;
 
 type TrackFilter = (typeof FILTERS)[number]["id"];
@@ -108,8 +116,16 @@ function SectionTitle({ children }: { children: ReactNode }) {
   );
 }
 type Marks = Map<string, OwnedEntry>;
+type MarkField = "owned" | "mastered" | "rank40";
 
-function matchesFilter(filter: TrackFilter, entry: OwnedEntry | undefined, isPrime: boolean) {
+function matchesFilter(
+  filter: TrackFilter,
+  entry: OwnedEntry | undefined,
+  item: { isPrime: boolean; maxRank: number },
+) {
+  const isPrime = item.isPrime;
+  // Items that can go past 30 and are not marked as rank 40 yet
+  if (filter === "rank40") return item.maxRank >= 40 && !isRank40(entry);
   if (filter === "not-owned") return !isOwned(entry);
   if (filter === "not-mastered") return !isMastered(entry);
   if (filter === "owned") return isOwned(entry);
@@ -158,9 +174,12 @@ function ArsenalPage() {
     let earned = 0;
     let max = 0;
     for (const item of [...s.bodies, ...s.arms]) {
-      const points = itemMastery(item.group, item.kind);
-      max += points;
-      if (hydrated && isMastered(ownedMap.get(item.slug))) earned += points;
+      max += itemMastery(item.group, item.kind, item.maxRank);
+      const entry = hydrated ? ownedMap.get(item.slug) : undefined;
+      if (isMastered(entry)) {
+        const rank = isRank40(entry) && item.maxRank >= 40 ? 40 : 30;
+        earned += itemMastery(item.group, item.kind, rank);
+      }
     }
     if (s.intrinsics) {
       const schools = INTRINSICS[s.intrinsics].schools.length;
@@ -179,12 +198,15 @@ function ArsenalPage() {
   const masteryReady = hydrated && Boolean(codex.data) && Boolean(chart.data);
 
   const toggleMark =
-    (kind: "warframe" | "weapon") =>
-    (item: { slug: string; name: string }, field: "owned" | "mastered") => {
+    (kind: "warframe" | "weapon") => (item: { slug: string; name: string }, field: MarkField) => {
       const cur = ownedMap.get(item.slug);
       markProgress(
         { slug: item.slug, name: item.name, kind },
-        field === "owned" ? { owned: !isOwned(cur) } : { mastered: !isMastered(cur) },
+        field === "owned"
+          ? { owned: !isOwned(cur) }
+          : field === "mastered"
+            ? { mastered: !isMastered(cur) }
+            : { rank40: !isRank40(cur) },
       );
     };
 
@@ -439,14 +461,14 @@ function TrackerGrid({
   items: WarframeItem[];
   ownedMap: Marks;
   hydrated: boolean;
-  onToggle: (item: WarframeItem, field: "owned" | "mastered") => void;
+  onToggle: (item: WarframeItem, field: MarkField) => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<TrackFilter>("all");
   const query = q.trim().toLowerCase();
   const shown = items.filter((f) => {
     if (query && !f.name.toLowerCase().includes(query)) return false;
-    return matchesFilter(filter, ownedMap.get(f.slug), f.isPrime);
+    return matchesFilter(filter, ownedMap.get(f.slug), f);
   });
 
   return (
@@ -477,7 +499,12 @@ function TrackerGrid({
                 <p className="truncate text-[0.65rem] text-subtle">{f.acquisition.summary}</p>
               </Link>
               <div className="mt-2 flex gap-1">
-                <MarkButtons entry={entry} name={f.name} onToggle={(field) => onToggle(f, field)} />
+                <MarkButtons
+                  entry={entry}
+                  name={f.name}
+                  maxRank={f.maxRank}
+                  onToggle={(field) => onToggle(f, field)}
+                />
               </div>
             </article>
           );
@@ -502,7 +529,7 @@ function WeaponTracker({
   categories?: string[];
   ownedMap: Marks;
   hydrated: boolean;
-  onToggle: (item: WeaponItem, field: "owned" | "mastered") => void;
+  onToggle: (item: WeaponItem, field: MarkField) => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<TrackFilter>("all");
@@ -512,7 +539,7 @@ function WeaponTracker({
     if (cat !== "all" && w.category !== cat) return false;
     if (query && !w.name.toLowerCase().includes(query) && !w.type.toLowerCase().includes(query))
       return false;
-    return matchesFilter(filter, ownedMap.get(w.slug), w.isPrime);
+    return matchesFilter(filter, ownedMap.get(w.slug), w);
   });
 
   return (
@@ -543,7 +570,12 @@ function WeaponTracker({
                   {w.type} · {w.acquisition.summary}
                 </p>
               </Link>
-              <MarkButtons entry={entry} name={w.name} onToggle={(field) => onToggle(w, field)} />
+              <MarkButtons
+                entry={entry}
+                name={w.name}
+                maxRank={w.maxRank}
+                onToggle={(field) => onToggle(w, field)}
+              />
             </div>
           );
         })}
@@ -604,14 +636,17 @@ function TrackerToolbar({
 function MarkButtons({
   entry,
   name,
+  maxRank,
   onToggle,
 }: {
   entry: OwnedEntry | undefined;
   name: string;
-  onToggle: (field: "owned" | "mastered") => void;
+  maxRank: number;
+  onToggle: (field: MarkField) => void;
 }) {
   const owned = isOwned(entry);
   const mastered = isMastered(entry);
+  const rank40 = isRank40(entry);
   return (
     <>
       <MarkButton
@@ -626,6 +661,14 @@ function MarkButtons({
         label={mastered ? "Mastered" : "Master"}
         title={mastered ? `Unmark ${name} as mastered` : `Mark ${name} as mastered`}
       />
+      {maxRank >= 40 ? (
+        <MarkButton
+          active={rank40}
+          onClick={() => onToggle("rank40")}
+          label="R40"
+          title={rank40 ? `Unmark ${name} as rank 40` : `Mark ${name} as rank 40 (Forma past 30)`}
+        />
+      ) : null}
     </>
   );
 }
