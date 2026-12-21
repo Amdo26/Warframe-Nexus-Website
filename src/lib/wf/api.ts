@@ -18,7 +18,6 @@ import type {
 import { marketNameToSlug, normalizePlatform, slugify, worldPath } from "./format";
 import { loadWorldTables, OFFICIAL_WORLD_URL, parseOfficialWorld } from "./official-world";
 import { parseStarChart, STAR_CHART_URL } from "./star-chart";
-import { parseProfile, PROFILE_BLOCKED, PROFILE_URL } from "../profile-import";
 
 type CacheEntry<T> = { at: number; data: T };
 const cache = new Map<string, CacheEntry<unknown>>();
@@ -1113,32 +1112,6 @@ export const getRecentOrders = createServerFn({ method: "POST" })
     }
     return tape;
   });
-
-/** A player's public profile, reduced to what the Arsenal import needs. */
-export const getProfile = createServerFn({ method: "POST" })
-  .validator((data: unknown) => {
-    const id = str(rec(data)?.accountId).trim().toLowerCase();
-    if (!/^[0-9a-f]{24}$/.test(id))
-      throw new Error("An account ID is 24 letters and numbers (0-9, a-f).");
-    return { accountId: id };
-  })
-  .handler(async ({ data }) =>
-    cached(`profile:${data.accountId}`, 1000 * 60 * 5, async () => {
-      const res = await fetch(`${PROFILE_URL}?playerId=${data.accountId}`, {
-        headers: { "User-Agent": "nexus-warframe-companion" },
-        signal: AbortSignal.timeout(20000),
-      });
-      // The service answers 409 "Could not find requested account" for unknown IDs
-      if (res.status === 409 || res.status === 404) {
-        throw new Error("No Warframe account has that ID. Check it and try again.");
-      }
-      if (!res.ok)
-        // The service refuses lookups from some cloud servers (403 from Vercel); the panel then
-        // offers to read the profile in the player's own browser instead
-        throw new Error(`${PROFILE_BLOCKED} Warframe's profile service answered ${res.status}.`);
-      return parseProfile(await res.json());
-    }),
-  );
 
 export const getStarChart = createServerFn({ method: "POST" }).handler(async () =>
   cached("star-chart", 1000 * 60 * 60 * 12, async () => {
