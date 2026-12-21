@@ -49,7 +49,10 @@ type NexusState = {
     next: { owned?: boolean; mastered?: boolean },
   ) => void;
   clearMarks: (slug: string) => void;
-  /** Railjack Intrinsics: school -> rank (0-10). Each rank is worth 1,500 mastery. */
+  /**
+   * Intrinsic ranks (0-10), 1,500 mastery each. Railjack schools are keyed by name ("Gunnery"),
+   * Drifter schools with a prefix ("drifter:Combat").
+   */
   intrinsics: Record<string, number>;
   setIntrinsic: (school: string, rank: number) => void;
   foundry: WishItem[];

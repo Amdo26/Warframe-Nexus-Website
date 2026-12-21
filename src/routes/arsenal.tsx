@@ -37,8 +37,8 @@ const SECTIONS: {
   bodyLabel?: string;
   weaponLabel?: string;
   categories?: string[];
-  /** Also track Railjack Intrinsic ranks. */
-  intrinsics?: boolean;
+  /** Also track this set of Intrinsic ranks. */
+  intrinsics?: IntrinsicSet;
 }[] = [
   { id: "warframes", label: "Warframes", frames: "warframe" },
   {
@@ -68,12 +68,33 @@ const SECTIONS: {
   { id: "amps", label: "Amps", weapons: "amp" },
   { id: "kdrives", label: "K-Drives", weapons: "kdrive" },
   { id: "kitguns", label: "Kitguns", weapons: "kitgun" },
-  { id: "railjack", label: "Railjack", frames: "railjack", intrinsics: true },
+  { id: "railjack", label: "Railjack", frames: "railjack", intrinsics: "railjack" },
+  { id: "drifter", label: "Drifter", intrinsics: "drifter" },
 ];
 
-/** Railjack Intrinsic schools, 10 ranks each, 1,500 mastery per rank. */
-const INTRINSIC_SCHOOLS = ["Tactical", "Piloting", "Gunnery", "Engineering", "Command"];
+/**
+ * Intrinsic sets: every school ranks to 10 and each rank is worth 1,500 mastery. Railjack
+ * ranks were first saved under bare school names, so only Drifter keys carry a prefix.
+ */
 const INTRINSIC_MAX = 10;
+const INTRINSICS = {
+  railjack: {
+    title: "Railjack Intrinsics",
+    schools: ["Tactical", "Piloting", "Gunnery", "Engineering", "Command"],
+    key: (school: string) => school,
+  },
+  drifter: {
+    title: "Drifter Intrinsics",
+    schools: ["Combat", "Riding", "Opportunity", "Endurance"],
+    key: (school: string) => `drifter:${school}`,
+  },
+} as const;
+type IntrinsicSet = keyof typeof INTRINSICS;
+
+function intrinsicTotal(set: IntrinsicSet, ranks: Record<string, number>) {
+  const { schools, key } = INTRINSICS[set];
+  return schools.reduce((sum, school) => sum + (ranks[key(school)] ?? 0), 0);
+}
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return (
@@ -149,8 +170,8 @@ function ArsenalPage() {
         <h1 className="mt-1 font-display text-4xl tracking-[0.12em]">ARSENAL</h1>
         <p className="mt-2 max-w-2xl text-muted">
           Collection tracker for everything that counts toward mastery in the live Codex: warframes,
-          weapons, companions, archwing, necramechs, amps, K-Drives, kitguns and Railjack. Marks
-          stay on this device.
+          weapons, companions, archwing, necramechs, amps, K-Drives, kitguns, Railjack and Drifter
+          Intrinsics. Marks stay on this device.
         </p>
       </header>
 
@@ -166,13 +187,8 @@ function ArsenalPage() {
               s.intrinsics
                 ? {
                     label: "Intrinsics",
-                    value: hydrated
-                      ? INTRINSIC_SCHOOLS.reduce(
-                          (sum, school) => sum + (intrinsics[school] ?? 0),
-                          0,
-                        )
-                      : 0,
-                    total: INTRINSIC_SCHOOLS.length * INTRINSIC_MAX,
+                    value: hydrated ? intrinsicTotal(s.intrinsics, intrinsics) : 0,
+                    total: INTRINSICS[s.intrinsics].schools.length * INTRINSIC_MAX,
                   }
                 : undefined
             }
@@ -230,7 +246,12 @@ function ArsenalPage() {
                   </section>
                 ) : null}
                 {s.intrinsics ? (
-                  <IntrinsicsPanel ranks={intrinsics} hydrated={hydrated} onSet={setIntrinsic} />
+                  <IntrinsicsPanel
+                    set={s.intrinsics}
+                    ranks={intrinsics}
+                    hydrated={hydrated}
+                    onSet={setIntrinsic}
+                  />
                 ) : null}
               </>
             )}
@@ -619,32 +640,37 @@ function ProgressStat({
   return (
     <div className="rounded-xl bg-surface p-4 hairline">
       <p className="font-display text-[0.62rem] uppercase tracking-[0.16em] text-subtle">{label}</p>
-      {row("Mastered", mastered, total, "bg-accent")}
-      {row("Owned", owned, total, "bg-muted")}
+      {/* The Drifter has no items to own, only Intrinsics */}
+      {total ? row("Mastered", mastered, total, "bg-accent") : null}
+      {total ? row("Owned", owned, total, "bg-muted") : null}
       {extra ? row(extra.label, extra.value, extra.total, "bg-live") : null}
     </div>
   );
 }
 
 function IntrinsicsPanel({
+  set,
   ranks,
   hydrated,
   onSet,
 }: {
+  set: IntrinsicSet;
   ranks: Record<string, number>;
   hydrated: boolean;
-  onSet: (school: string, rank: number) => void;
+  onSet: (key: string, rank: number) => void;
 }) {
-  const total = INTRINSIC_SCHOOLS.reduce((sum, s) => sum + (hydrated ? (ranks[s] ?? 0) : 0), 0);
-  const max = INTRINSIC_SCHOOLS.length * INTRINSIC_MAX;
+  const { title, schools, key } = INTRINSICS[set];
+  const total = hydrated ? intrinsicTotal(set, ranks) : 0;
+  const max = schools.length * INTRINSIC_MAX;
   return (
-    <Panel title="Railjack Intrinsics">
+    <Panel title={title}>
       <p className="text-sm text-muted">
         Each rank is worth 1,500 mastery. Set the rank you've reached in each school.
       </p>
       <ul className="mt-4 space-y-3">
-        {INTRINSIC_SCHOOLS.map((school) => {
-          const rank = hydrated ? (ranks[school] ?? 0) : 0;
+        {schools.map((school) => {
+          const rank = hydrated ? (ranks[key(school)] ?? 0) : 0;
+          const setRank = (n: number) => onSet(key(school), n);
           return (
             <li key={school} className="flex items-center gap-3">
               <span className="w-28 shrink-0 font-display text-xs uppercase tracking-[0.14em] text-fg">
@@ -653,7 +679,7 @@ function IntrinsicsPanel({
               <button
                 type="button"
                 className="size-7 shrink-0 rounded-md bg-elevated text-muted hover:text-fg disabled:opacity-40"
-                onClick={() => onSet(school, rank - 1)}
+                onClick={() => setRank(rank - 1)}
                 disabled={rank <= 0}
                 aria-label={`Lower ${school} rank`}
               >
@@ -664,7 +690,7 @@ function IntrinsicsPanel({
                   <button
                     key={i}
                     type="button"
-                    onClick={() => onSet(school, rank === i + 1 ? i : i + 1)}
+                    onClick={() => setRank(rank === i + 1 ? i : i + 1)}
                     aria-label={`Set ${school} to rank ${i + 1}`}
                     aria-pressed={rank >= i + 1}
                     className={cn(
@@ -677,7 +703,7 @@ function IntrinsicsPanel({
               <button
                 type="button"
                 className="size-7 shrink-0 rounded-md bg-elevated text-muted hover:text-fg disabled:opacity-40"
-                onClick={() => onSet(school, rank + 1)}
+                onClick={() => setRank(rank + 1)}
                 disabled={rank >= INTRINSIC_MAX}
                 aria-label={`Raise ${school} rank`}
               >
