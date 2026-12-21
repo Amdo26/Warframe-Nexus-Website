@@ -18,6 +18,7 @@ import type {
 import { marketNameToSlug, normalizePlatform, slugify, worldPath } from "./format";
 import { loadWorldTables, OFFICIAL_WORLD_URL, parseOfficialWorld } from "./official-world";
 import { parseStarChart, STAR_CHART_URL } from "./star-chart";
+import { parseProfile, PROFILE_URL } from "../profile-import";
 
 type CacheEntry<T> = { at: number; data: T };
 const cache = new Map<string, CacheEntry<unknown>>();
@@ -79,7 +80,9 @@ function rewardLabel(raw: unknown) {
       return count > 1 ? `${count} ${name}` : name;
     })
     .filter(Boolean);
-  const items = arr(r.items).map((item) => str(item)).filter(Boolean);
+  const items = arr(r.items)
+    .map((item) => str(item))
+    .filter(Boolean);
   const credits = num(r.credits);
   const bits = [...counted, ...items];
   if (credits) bits.push(`${credits.toLocaleString()} cr`);
@@ -325,7 +328,10 @@ function slimWorld(raw: unknown, platform: Platform): WorldSnapshot {
           minMR: num(job.minMR ?? job.masteryReq),
           enemyLevels: arr(job.enemyLevels).map((n) => num(n)),
           standing: arr(job.standingStages).map((n) => num(n)),
-          rewards: arr(job.rewardPool).map((n) => str(n)).filter(Boolean).slice(0, 8),
+          rewards: arr(job.rewardPool)
+            .map((n) => str(n))
+            .filter(Boolean)
+            .slice(0, 8),
         };
       });
       return { syndicate: name, jobs };
@@ -336,7 +342,9 @@ function slimWorld(raw: unknown, platform: Platform): WorldSnapshot {
   const duviri = rec(d.duviriCycle) ?? {};
   const choices = arr(duviri.choices);
   const pick = (key: string) => {
-    const found = choices.map(rec).find((c) => str(c?.categoryKey).includes(key) || str(c?.category) === key);
+    const found = choices
+      .map(rec)
+      .find((c) => str(c?.categoryKey).includes(key) || str(c?.category) === key);
     return arr(found?.choices).map((c) => str(c));
   };
 
@@ -408,9 +416,7 @@ function parseAcquisition(o: Record<string, unknown>, itemName: string): Acquisi
       const prev = byLoc.get(loc);
       if (!prev || chance > prev.chance) byLoc.set(loc, { chance, rarity: str(dr.rarity) });
     }
-    const ranked = [...byLoc.entries()]
-      .sort((a, b) => b[1].chance - a[1].chance)
-      .slice(0, 4);
+    const ranked = [...byLoc.entries()].sort((a, b) => b[1].chance - a[1].chance).slice(0, 4);
     for (const [location, v] of ranked) {
       const key = `${part}|${location}`;
       if (seen.has(key)) continue;
@@ -434,8 +440,11 @@ function parseAcquisition(o: Record<string, unknown>, itemName: string): Acquisi
   const listed = preferred.length ? preferred : sources;
 
   let summary = "";
-  const best = listed.slice().sort((a, b) => scoreLocation(b.location) - scoreLocation(a.location))[0];
-  if (listed.some((s) => /relic/i.test(s.location))) summary = vaulted ? "Vaulted · Relics" : "Relics";
+  const best = listed
+    .slice()
+    .sort((a, b) => scoreLocation(b.location) - scoreLocation(a.location))[0];
+  if (listed.some((s) => /relic/i.test(s.location)))
+    summary = vaulted ? "Vaulted · Relics" : "Relics";
   else if (listed.some((s) => /bounty/i.test(s.location))) summary = "Bounties";
   else if (best && scoreLocation(best.location) >= 3) {
     summary = best.location.length > 42 ? `${best.location.slice(0, 40)}…` : best.location;
@@ -455,15 +464,17 @@ function parseAcquisition(o: Record<string, unknown>, itemName: string): Acquisi
  * numbers we don't have. Drop the tags; show an unfilled slot as "X".
  */
 function cleanGameText(text: string) {
-  return text
-    .replace(/<br\s*\/?>/gi, " ")
-    .replace(/<[A-Z][A-Z0-9_]*>/g, "")
-    // Key prompts the game draws as button icons
-    .replace(/\|LEFT_ATTACK\|/g, "[Fire]")
-    .replace(/\|RIGHT_ATTACK\|/g, "[Aim]")
-    .replace(/\|[A-Z][A-Z0-9_]*\|/g, "X")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    text
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<[A-Z][A-Z0-9_]*>/g, "")
+      // Key prompts the game draws as button icons
+      .replace(/\|LEFT_ATTACK\|/g, "[Fire]")
+      .replace(/\|RIGHT_ATTACK\|/g, "[Aim]")
+      .replace(/\|[A-Z][A-Z0-9_]*\|/g, "X")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 const SLOT = /\|[A-Z][A-Z0-9_]*\|/;
@@ -514,7 +525,8 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
     // Game text with an unfilled slot: the wiki's copy usually has it written out
     if (SLOT.test(description)) {
       const wiki =
-        wikiAbilities.get(str(ab.uniqueName)) ?? wikiAbilities.get(`name:${str(ab.name).toLowerCase()}`);
+        wikiAbilities.get(str(ab.uniqueName)) ??
+        wikiAbilities.get(`name:${str(ab.name).toLowerCase()}`);
       if (wiki) description = wiki;
     }
     return { name: str(ab.name), description: cleanGameText(description).slice(0, 280) };
@@ -534,7 +546,9 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
     masteryReq: num(o.masteryReq),
     // Necramechs rank to 40 with Forma; the data only flags weapons (maxLevelCap)
     maxRank: group === "necramech" ? 40 : num(o.maxLevelCap) || 30,
-    polarities: arr(o.polarities).map((p) => str(p)).filter(Boolean),
+    polarities: arr(o.polarities)
+      .map((p) => str(p))
+      .filter(Boolean),
     aura: str(o.aura) || undefined,
     isPrime: bool(o.isPrime) || /prime/i.test(name),
     imageName: str(o.imageName),
@@ -671,7 +685,9 @@ function asMarketItem(raw: unknown): MarketItem | null {
     id: str(o.id),
     slug,
     name,
-    tags: arr(o.tags).map((t) => str(t)).filter(Boolean),
+    tags: arr(o.tags)
+      .map((t) => str(t))
+      .filter(Boolean),
     thumb: str(en?.thumb),
     icon: str(en?.icon),
     ducats: typeof o.ducats === "number" ? o.ducats : undefined,
@@ -743,7 +759,14 @@ function resolveComponents(items: unknown[], parts: Map<string, Record<string, u
 async function loadWfcdCodex() {
   // Necramechs are in Warframes.json; companions and archwing gear have files of their own
   const frameFiles = ["Warframes", "Sentinels", "Pets", "Archwing"];
-  const weaponFiles = ["Primary", "Secondary", "Melee", "SentinelWeapons", "Arch-Gun", "Arch-Melee"];
+  const weaponFiles = [
+    "Primary",
+    "Secondary",
+    "Melee",
+    "SentinelWeapons",
+    "Arch-Gun",
+    "Arch-Melee",
+  ];
   const [frameLists, weaponLists, misc, components] = await Promise.all([
     Promise.all(frameFiles.map((f) => getJson(`${WFCD_DATA}/${f}.json`))),
     Promise.all(weaponFiles.map((f) => getJson(`${WFCD_DATA}/${f}.json`))),
@@ -772,7 +795,9 @@ async function loadWfcdCodex() {
 
 async function loadWarframestatCodex() {
   const [frames, weapons] = await Promise.all([
-    getJson("https://api.warframestat.us/warframes?remove=patchlogs,conclave,color,wikiaThumbnail,wikiaUrl"),
+    getJson(
+      "https://api.warframestat.us/warframes?remove=patchlogs,conclave,color,wikiaThumbnail,wikiaUrl",
+    ),
     getJson("https://api.warframestat.us/weapons?remove=patchlogs,attacks"),
   ]);
   return { warframes: arr(frames), weapons: arr(weapons) };
@@ -794,7 +819,9 @@ async function loadWikiField(page: string, field: string) {
   const lua = await res.text();
   const values = new Map<string, string>();
   const unquote = (s: string) =>
-    s.replace(/\\(r|n|t|"|'|\\)/g, (_, c: string) => (c === "r" || c === "n" || c === "t" ? " " : c));
+    s.replace(/\\(r|n|t|"|'|\\)/g, (_, c: string) =>
+      c === "r" || c === "n" || c === "t" ? " " : c,
+    );
   const read = (block: string, key: string) =>
     new RegExp(`\\n\\t+${key} = "((?:[^"\\\\]|\\\\.)*)"`).exec(block)?.[1];
   // Each entry is a block opening two tabs in: `\t\t["Ash Prime"] = {` or `\t\tAsh = {`
@@ -829,13 +856,19 @@ function joinDuoFrames(frames: WarframeItem[]) {
     }
     absorbed.add(twin);
     const [main, other] =
-      twin.acquisition.sources.length > frame.acquisition.sources.length ? [twin, frame] : [frame, twin];
+      twin.acquisition.sources.length > frame.acquisition.sources.length
+        ? [twin, frame]
+        : [frame, twin];
     const who = (f: WarframeItem) => f.name.split(" & ")[0];
     const shared = new Set(
-      main.abilities.filter((a) => other.abilities.some((b) => b.name === a.name)).map((a) => a.name),
+      main.abilities
+        .filter((a) => other.abilities.some((b) => b.name === a.name))
+        .map((a) => a.name),
     );
     const own = (f: WarframeItem) =>
-      f.abilities.filter((a) => !shared.has(a.name)).map((a) => ({ ...a, name: `${who(f)}: ${a.name}` }));
+      f.abilities
+        .filter((a) => !shared.has(a.name))
+        .map((a) => ({ ...a, name: `${who(f)}: ${a.name}` }));
     out.push({
       ...main,
       abilities: [...own(main), ...own(other), ...main.abilities.filter((a) => shared.has(a.name))],
@@ -852,7 +885,14 @@ function mergeItems<T extends WarframeItem | WeaponItem>(fresh: T[], fallback: T
     const prev = old.get(key(item));
     old.delete(key(item));
     if (prev && !item.acquisition.sources.length && prev.acquisition.sources.length) {
-      return { ...item, acquisition: { ...item.acquisition, sources: prev.acquisition.sources, summary: prev.acquisition.summary } };
+      return {
+        ...item,
+        acquisition: {
+          ...item.acquisition,
+          sources: prev.acquisition.sources,
+          summary: prev.acquisition.summary,
+        },
+      };
     }
     return item;
   });
@@ -913,7 +953,8 @@ async function loadCodex() {
       loadWikiField("Module:Ability/data", "Description"),
     ]);
     if (wfcd.status === "rejected" && stat.status === "rejected") throw wfcd.reason;
-    const abilityText = wikiAbilities.status === "fulfilled" ? wikiAbilities.value : new Map<string, string>();
+    const abilityText =
+      wikiAbilities.status === "fulfilled" ? wikiAbilities.value : new Map<string, string>();
     const parse = (src: PromiseSettledResult<{ warframes: unknown[]; weapons: unknown[] }>) => {
       const raw = src.status === "fulfilled" ? src.value : { warframes: [], weapons: [] };
       return {
@@ -927,16 +968,18 @@ async function loadCodex() {
     const fallback = parse(stat);
     const passives = wiki.status === "fulfilled" ? wiki.value : new Map<string, string>();
     return {
-      warframes: [...joinDuoFrames(mergeItems(fresh.warframes, fallback.warframes)), PLEXUS].map((f) => {
-        const name = f.name.toLowerCase();
-        // A Prime shares its base frame's passive, which covers Primes the wiki hasn't added yet
-        const passive = [
-          passives.get(f.uniqueName),
-          passives.get(`name:${name}`),
-          passives.get(`name:${name.replace(/ prime$/, "")}`),
-        ].find(Boolean);
-        return passive ? { ...f, passive: cleanGameText(passive) } : f;
-      }),
+      warframes: [...joinDuoFrames(mergeItems(fresh.warframes, fallback.warframes)), PLEXUS].map(
+        (f) => {
+          const name = f.name.toLowerCase();
+          // A Prime shares its base frame's passive, which covers Primes the wiki hasn't added yet
+          const passive = [
+            passives.get(f.uniqueName),
+            passives.get(`name:${name}`),
+            passives.get(`name:${name.replace(/ prime$/, "")}`),
+          ].find(Boolean);
+          return passive ? { ...f, passive: cleanGameText(passive) } : f;
+        },
+      ),
       weapons: mergeItems(fresh.weapons, fallback.weapons),
     };
   });
@@ -966,7 +1009,9 @@ export const getWorldState = createServerFn({ method: "POST" })
       20_000,
       async () => {
         try {
-          const raw = await getJson(`https://api.warframestat.us/${worldPath(platform)}?language=en`);
+          const raw = await getJson(
+            `https://api.warframestat.us/${worldPath(platform)}?language=en`,
+          );
           return slimWorld(raw, platform);
         } catch (err) {
           // warframestat.us sometimes stops serving world state (404) for days; read the
@@ -974,7 +1019,9 @@ export const getWorldState = createServerFn({ method: "POST" })
           try {
             const [feed, tables] = await Promise.all([
               getJson(OFFICIAL_WORLD_URL),
-              cached("world-tables", 1000 * 60 * 60 * 6, () => loadWorldTables((url) => getJson(url))),
+              cached("world-tables", 1000 * 60 * 60 * 6, () =>
+                loadWorldTables((url) => getJson(url)),
+              ),
             ]);
             return parseOfficialWorld(feed, tables, platform);
           } catch {
@@ -1003,7 +1050,9 @@ export const getCodexItem = createServerFn({ method: "POST" })
     );
   });
 
-export const getMarketCatalog = createServerFn({ method: "POST" }).handler(async () => loadMarket());
+export const getMarketCatalog = createServerFn({ method: "POST" }).handler(async () =>
+  loadMarket(),
+);
 
 export const getMarketOrders = createServerFn({ method: "POST" })
   .validator((data: unknown) => {
@@ -1013,12 +1062,17 @@ export const getMarketOrders = createServerFn({ method: "POST" })
     return { slug, platform: normalizePlatform(str(o?.platform, "pc")) };
   })
   .handler(async ({ data }) => {
-    const raw = await getJson(`https://api.warframe.market/v2/orders/item/${encodeURIComponent(data.slug)}`, {
-      Platform: data.platform,
-      Language: "en",
-      Crossplay: "true",
-    });
-    const list = arr(rec(raw)?.data).map(asOrder).filter((x): x is MarketOrder => Boolean(x));
+    const raw = await getJson(
+      `https://api.warframe.market/v2/orders/item/${encodeURIComponent(data.slug)}`,
+      {
+        Platform: data.platform,
+        Language: "en",
+        Crossplay: "true",
+      },
+    );
+    const list = arr(rec(raw)?.data)
+      .map(asOrder)
+      .filter((x): x is MarketOrder => Boolean(x));
     const sells = takeByPresence(
       list.filter((o) => o.type === "sell"),
       1,
@@ -1059,6 +1113,30 @@ export const getRecentOrders = createServerFn({ method: "POST" })
     }
     return tape;
   });
+
+/** A player's public profile, reduced to what the Arsenal import needs. */
+export const getProfile = createServerFn({ method: "POST" })
+  .validator((data: unknown) => {
+    const id = str(rec(data)?.accountId).trim().toLowerCase();
+    if (!/^[0-9a-f]{24}$/.test(id))
+      throw new Error("An account ID is 24 letters and numbers (0-9, a-f).");
+    return { accountId: id };
+  })
+  .handler(async ({ data }) =>
+    cached(`profile:${data.accountId}`, 1000 * 60 * 5, async () => {
+      const res = await fetch(`${PROFILE_URL}?playerId=${data.accountId}`, {
+        headers: { "User-Agent": "nexus-warframe-companion" },
+        signal: AbortSignal.timeout(20000),
+      });
+      // The service answers 409 "Could not find requested account" for unknown IDs
+      if (res.status === 409 || res.status === 404) {
+        throw new Error("No Warframe account has that ID. Check it and try again.");
+      }
+      if (!res.ok)
+        throw new Error(`Warframe's profile service answered ${res.status}. Try again later.`);
+      return parseProfile(await res.json());
+    }),
+  );
 
 export const getStarChart = createServerFn({ method: "POST" }).handler(async () =>
   cached("star-chart", 1000 * 60 * 60 * 12, async () => {

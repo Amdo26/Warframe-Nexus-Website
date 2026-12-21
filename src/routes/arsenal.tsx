@@ -1,6 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { BackupPanel } from "@/components/hud/backup-panel";
+import { ProfileImportPanel } from "@/components/hud/profile-import";
 import { ItemArt } from "@/components/hud/item-art";
 import { StatusNote } from "@/components/hud/world-bits";
 import { Badge } from "@/components/ui/badge";
@@ -196,6 +197,7 @@ function ArsenalPage() {
     );
   }
   const masteryReady = hydrated && Boolean(codex.data) && Boolean(chart.data);
+  const chartNodeIds = useMemo(() => new Set((chart.data ?? []).map((n) => n.id)), [chart.data]);
 
   const toggleMark =
     (kind: "warframe" | "weapon") => (item: { slug: string; name: string }, field: MarkField) => {
@@ -255,6 +257,12 @@ function ArsenalPage() {
         />
         <Stat label="Watchlist ducats" value={hydrated ? String(ducatTotal) : "—"} />
       </div>
+
+      <ProfileImportPanel
+        items={[...frames, ...weapons]}
+        nodeIds={chartNodeIds}
+        ready={Boolean(codex.data) && Boolean(chart.data)}
+      />
 
       <BackupPanel />
 

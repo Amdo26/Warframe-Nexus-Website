@@ -64,6 +64,9 @@ type NexusState = {
    */
   intrinsics: Record<string, number>;
   setIntrinsic: (school: string, rank: number) => void;
+  /** Warframe account ID last used to import from the public profile; kept on this device. */
+  profileId: string;
+  setProfileId: (id: string) => void;
   /** Star Chart node ID -> bits: 1 = cleared, 2 = cleared on the Steel Path. */
   starChart: Record<string, number>;
   /** Turn one progress bit on or off for many nodes at once (a whole planet). */
@@ -159,6 +162,8 @@ export const useNexus = create<NexusState>()(
         const clamped = Math.max(0, Math.min(10, Math.round(rank)));
         set({ intrinsics: { ...get().intrinsics, [school]: clamped } });
       },
+      profileId: "",
+      setProfileId: (id) => set({ profileId: id }),
       starChart: {},
       setChartNodes: (ids, bit, on) => {
         keepStorage();
