@@ -13,6 +13,8 @@ import { isMastered, isOwned, useHasHydrated, useNexus, type OwnedEntry } from "
 import { marketAsset, wfImage } from "@/lib/wf/format";
 import { useCodex, useMarketCatalog, useStarChart } from "@/lib/wf/hooks";
 import { StarChartTracker } from "@/components/hud/star-chart";
+import { MasteryOverview, type MasterySource } from "@/components/hud/mastery-overview";
+import { INTRINSIC_RANK_MASTERY, itemMastery } from "@/lib/mastery";
 import { chartTotals, type ChartTotals } from "@/lib/wf/star-chart";
 import type { FrameGroup, WarframeItem, WeaponGroup, WeaponItem } from "@/lib/wf/types";
 import { cn } from "@/lib/utils";
@@ -151,6 +153,31 @@ function ArsenalPage() {
     };
   });
 
+  // Mastery points per section: marked items plus Intrinsic ranks, then the Star Chart
+  const masterySources: MasterySource[] = sections.map((s) => {
+    let earned = 0;
+    let max = 0;
+    for (const item of [...s.bodies, ...s.arms]) {
+      const points = itemMastery(item.group, item.kind);
+      max += points;
+      if (hydrated && isMastered(ownedMap.get(item.slug))) earned += points;
+    }
+    if (s.intrinsics) {
+      const schools = INTRINSICS[s.intrinsics].schools.length;
+      max += schools * INTRINSIC_MAX * INTRINSIC_RANK_MASTERY;
+      if (hydrated) earned += intrinsicTotal(s.intrinsics, intrinsics) * INTRINSIC_RANK_MASTERY;
+    }
+    return { label: s.label, earned, max };
+  });
+  if (chart.data) {
+    const t = chartTotals(chart.data, hydrated ? starChart : {});
+    masterySources.push(
+      { label: "Star Chart", earned: t.nodes.mastery, max: t.nodes.maxMastery },
+      { label: "Steel Path", earned: t.steel.mastery, max: t.steel.maxMastery },
+    );
+  }
+  const masteryReady = hydrated && Boolean(codex.data) && Boolean(chart.data);
+
   const toggleMark =
     (kind: "warframe" | "weapon") =>
     (item: { slug: string; name: string }, field: "owned" | "mastered") => {
@@ -179,6 +206,8 @@ function ArsenalPage() {
           Intrinsics. Marks stay on this device.
         </p>
       </header>
+
+      <MasteryOverview sources={masterySources} ready={masteryReady} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {sections.map((s) => (
