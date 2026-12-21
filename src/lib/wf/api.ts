@@ -512,11 +512,19 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
   const name = str(o.name);
   if (!name) return null;
   const rawType = str(o.type) || "Warframe";
-  const group = FRAME_GROUPS[rawType];
+  // Companions that come with a warframe (Khora's Venari and Venari Prime, Brysko's Laika) are
+  // filed in Pets.json as non-masterable "Warframe" entries, but they rank to 30 and give
+  // 6,000 mastery each (wiki Mastery Rank Checklist)
+  const frameCompanion = str(o.category) === "Pets" && rawType === "Warframe";
+  const group = frameCompanion ? "companion" : FRAME_GROUPS[rawType];
   if (!group) return null;
-  // Not collectable: the Helminth system entry, Venari, Laika, pet parts
-  if (o.masterable === false) return null;
-  const type = rawType === "Pets" ? petKind(name) : rawType;
+  // Not collectable: the Helminth system entry, mutagens and other pet parts
+  if (o.masterable === false && !frameCompanion) return null;
+  const type = frameCompanion
+    ? companionKind(str(o.uniqueName))
+    : rawType === "Pets"
+      ? petKind(name)
+      : rawType;
   const abilities = arr(o.abilities).map((a) => {
     if (typeof a === "string") return { name: a, description: "" };
     const ab = rec(a) ?? {};
@@ -554,8 +562,22 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
     abilities,
     passive: cleanGameText(str(o.passiveDescription)) || undefined,
     type,
-    acquisition: withKnownSource(parseAcquisition(o, name), type),
+    acquisition: frameCompanion
+      ? { ...parseAcquisition(o, name), summary: frameCompanionSource(str(o.uniqueName), name) }
+      : withKnownSource(parseAcquisition(o, name), type),
   };
+}
+
+/** ".../Powersuits/Khora/Kavat/..." -> "Kavat"; ".../Brysko/Hound/..." -> "Hound". */
+function companionKind(path: string) {
+  return /\/(Kubrow|Kavat|Moa|Hound|Predasite|Vulpaphyla)\//i.exec(path)?.[1] ?? "Companion";
+}
+
+/** ".../Powersuits/Khora/..." -> "Comes with Khora" (or Khora Prime for a Prime companion). */
+function frameCompanionSource(path: string, name: string) {
+  const frame = /\/Powersuits\/([^/]+)\//.exec(path)?.[1];
+  if (!frame) return "Comes with its warframe";
+  return `Comes with ${frame}${/prime/i.test(name) ? " Prime" : ""}`;
 }
 
 function withKnownSource(acquisition: Acquisition, type: string): Acquisition {
@@ -944,7 +966,7 @@ const PLEXUS: WarframeItem = {
 };
 
 async function loadCodex() {
-  return cached("codex-v17", 1000 * 60 * 60, async () => {
+  return cached("codex-v18", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),
