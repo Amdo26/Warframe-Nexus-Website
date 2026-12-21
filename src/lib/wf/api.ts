@@ -604,15 +604,85 @@ function isRelicState(s: string): s is (typeof RELIC_STATES)[number] {
   return (RELIC_STATES as readonly string[]).includes(s);
 }
 
+// WFCD's item database (the source behind warframestat.us) is rebuilt from the game's
+// own export within days of every update, while api.warframestat.us can lag for months.
+// Read it first, and use warframestat.us only to fill gaps or when GitHub is unreachable.
+const WFCD_DATA = "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json";
+
+/** WFCD lists an item's parts by uniqueName only; give each one its name and drop table. */
+function resolveComponents(items: unknown[], parts: Map<string, Record<string, unknown>>) {
+  return items.map((raw) => {
+    const o = rec(raw);
+    if (!o) return raw;
+    const components = arr(o.components).map((c) => {
+      const comp = rec(c);
+      if (!comp || str(comp.name)) return c;
+      const part = parts.get(str(comp.uniqueName));
+      return part ? { ...comp, name: str(part.name), drops: arr(part.drops) } : comp;
+    });
+    return { ...o, components };
+  });
+}
+
+async function loadWfcdCodex() {
+  const [frames, primary, secondary, melee, components] = await Promise.all(
+    ["Warframes", "Primary", "Secondary", "Melee", "Components"].map((f) =>
+      getJson(`${WFCD_DATA}/${f}.json`),
+    ),
+  );
+  const parts = new Map<string, Record<string, unknown>>();
+  for (const c of arr(components)) {
+    const o = rec(c);
+    if (o && str(o.uniqueName)) parts.set(str(o.uniqueName), o);
+  }
+  return {
+    warframes: resolveComponents(arr(frames), parts),
+    weapons: resolveComponents([...arr(primary), ...arr(secondary), ...arr(melee)], parts),
+  };
+}
+
+async function loadWarframestatCodex() {
+  const [frames, weapons] = await Promise.all([
+    getJson("https://api.warframestat.us/warframes?remove=patchlogs,conclave,color,wikiaThumbnail,wikiaUrl"),
+    getJson("https://api.warframestat.us/weapons?remove=patchlogs,attacks"),
+  ]);
+  return { warframes: arr(frames), weapons: arr(weapons) };
+}
+
+/** Prefer the fresher list; add items only the other has; borrow drop data it lacks. */
+function mergeItems<T extends WarframeItem | WeaponItem>(fresh: T[], fallback: T[]): T[] {
+  const key = (i: T) => i.uniqueName || i.slug;
+  const old = new Map(fallback.map((i) => [key(i), i]));
+  const merged = fresh.map((item) => {
+    const prev = old.get(key(item));
+    old.delete(key(item));
+    if (prev && !item.acquisition.sources.length && prev.acquisition.sources.length) {
+      return { ...item, acquisition: { ...item.acquisition, sources: prev.acquisition.sources, summary: prev.acquisition.summary } };
+    }
+    return item;
+  });
+  const seen = new Set(merged.map((i) => i.slug));
+  for (const item of old.values()) if (!seen.has(item.slug)) merged.push(item);
+  return merged.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 async function loadCodex() {
-  return cached("codex-v5", 1000 * 60 * 60 * 6, async () => {
-    const [wfRaw, wpRaw] = await Promise.all([
-      getJson("https://api.warframestat.us/warframes?remove=patchlogs,conclave,color,wikiaThumbnail,wikiaUrl"),
-      getJson("https://api.warframestat.us/weapons?remove=patchlogs,attacks"),
-    ]);
-    const warframes = arr(wfRaw).map(asWarframe).filter((x): x is WarframeItem => Boolean(x));
-    const weapons = arr(wpRaw).map(asWeapon).filter((x): x is WeaponItem => Boolean(x));
-    return { warframes, weapons };
+  return cached("codex-v6", 1000 * 60 * 60, async () => {
+    const [wfcd, stat] = await Promise.allSettled([loadWfcdCodex(), loadWarframestatCodex()]);
+    if (wfcd.status === "rejected" && stat.status === "rejected") throw wfcd.reason;
+    const parse = (src: PromiseSettledResult<{ warframes: unknown[]; weapons: unknown[] }>) => {
+      const raw = src.status === "fulfilled" ? src.value : { warframes: [], weapons: [] };
+      return {
+        warframes: raw.warframes.map(asWarframe).filter((x): x is WarframeItem => Boolean(x)),
+        weapons: raw.weapons.map(asWeapon).filter((x): x is WeaponItem => Boolean(x)),
+      };
+    };
+    const fresh = parse(wfcd);
+    const fallback = parse(stat);
+    return {
+      warframes: mergeItems(fresh.warframes, fallback.warframes),
+      weapons: mergeItems(fresh.weapons, fallback.weapons),
+    };
   });
 }
 
