@@ -444,6 +444,20 @@ function parseAcquisition(o: Record<string, unknown>, itemName: string): Acquisi
   return { introduced, releaseDate, vaulted, marketCost, bpCost, sources: listed, summary };
 }
 
+/**
+ * Game text carries markup for the in-game UI: <DT_SLASH_COLOR> style icon tags (the
+ * element's name follows them anyway) and |DAMAGE| style slots the game fills with
+ * numbers we don't have. Drop the tags; show an unfilled slot as "X".
+ */
+function cleanGameText(text: string) {
+  return text
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[A-Z][A-Z0-9_]*>/g, "")
+    .replace(/\|[A-Z][A-Z0-9_]*\|/g, "X")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function asWarframe(raw: unknown): WarframeItem | null {
   const o = rec(raw);
   if (!o) return null;
@@ -455,14 +469,14 @@ function asWarframe(raw: unknown): WarframeItem | null {
   const abilities = arr(o.abilities).map((a) => {
     if (typeof a === "string") return { name: a, description: "" };
     const ab = rec(a) ?? {};
-    return { name: str(ab.name), description: str(ab.description).slice(0, 280) };
+    return { name: str(ab.name), description: cleanGameText(str(ab.description)).slice(0, 280) };
   });
   return {
     kind: "warframe",
     name,
     slug: slugify(name),
     uniqueName: str(o.uniqueName),
-    description: str(o.description).slice(0, 400),
+    description: cleanGameText(str(o.description)).slice(0, 400),
     health: num(o.health),
     shield: num(o.shield),
     armor: num(o.armor),
@@ -474,7 +488,7 @@ function asWarframe(raw: unknown): WarframeItem | null {
     isPrime: bool(o.isPrime) || /prime/i.test(name),
     imageName: str(o.imageName),
     abilities,
-    passive: str(o.passiveDescription) || undefined,
+    passive: cleanGameText(str(o.passiveDescription)) || undefined,
     type: type || "Warframe",
     acquisition: parseAcquisition(o, name),
   };
@@ -649,6 +663,35 @@ async function loadWarframestatCodex() {
   return { warframes: arr(frames), weapons: arr(weapons) };
 }
 
+/**
+ * Game data writes passives with unfilled number slots ("+|EFFICIENCY|% Heavy Attack
+ * Efficiency"). The wiki's warframe data module has them written out with real values,
+ * keyed by the same internal name, so read passives from there when it has them.
+ */
+async function loadWikiPassives() {
+  const res = await fetch("https://wiki.warframe.com/w/Module:Warframes/data?action=raw", {
+    headers: { "User-Agent": "nexus-warframe-companion" },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`Upstream ${res.status} for wiki passives`);
+  const lua = await res.text();
+  const passives = new Map<string, string>();
+  const unquote = (s: string) =>
+    s.replace(/\\(r|n|t|"|'|\\)/g, (_, c: string) => (c === "r" || c === "n" || c === "t" ? " " : c));
+  // Each frame is a block opening two tabs in: `\t\t["Ash Prime"] = {` or `\t\tAsh = {`
+  for (const block of lua.split(/\n\t\t(?=(?:\["[^"]+"\]|\w+) = \{)/)) {
+    const id = /\n\t+InternalName = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1];
+    const passive = /\n\t+Passive = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1];
+    const name = /\n\t+Name = "((?:[^"\\]|\\.)*)"/.exec(block)?.[1];
+    if (!passive) continue;
+    const text = cleanGameText(unquote(passive));
+    // Key by internal name, and by display name for the few frames the wiki files under another ID
+    if (id) passives.set(unquote(id), text);
+    if (name) passives.set(`name:${unquote(name).toLowerCase()}`, text);
+  }
+  return passives;
+}
+
 /** Prefer the fresher list; add items only the other has; borrow drop data it lacks. */
 function mergeItems<T extends WarframeItem | WeaponItem>(fresh: T[], fallback: T[]): T[] {
   const key = (i: T) => i.uniqueName || i.slug;
@@ -667,8 +710,12 @@ function mergeItems<T extends WarframeItem | WeaponItem>(fresh: T[], fallback: T
 }
 
 async function loadCodex() {
-  return cached("codex-v6", 1000 * 60 * 60, async () => {
-    const [wfcd, stat] = await Promise.allSettled([loadWfcdCodex(), loadWarframestatCodex()]);
+  return cached("codex-v7", 1000 * 60 * 60, async () => {
+    const [wfcd, stat, wiki] = await Promise.allSettled([
+      loadWfcdCodex(),
+      loadWarframestatCodex(),
+      loadWikiPassives(),
+    ]);
     if (wfcd.status === "rejected" && stat.status === "rejected") throw wfcd.reason;
     const parse = (src: PromiseSettledResult<{ warframes: unknown[]; weapons: unknown[] }>) => {
       const raw = src.status === "fulfilled" ? src.value : { warframes: [], weapons: [] };
@@ -679,8 +726,17 @@ async function loadCodex() {
     };
     const fresh = parse(wfcd);
     const fallback = parse(stat);
+    const passives = wiki.status === "fulfilled" ? wiki.value : new Map<string, string>();
     return {
-      warframes: mergeItems(fresh.warframes, fallback.warframes),
+      warframes: mergeItems(fresh.warframes, fallback.warframes).map((f) => {
+        const name = f.name.toLowerCase();
+        // A Prime shares its base frame's passive, which covers Primes the wiki hasn't added yet
+        const passive =
+          passives.get(f.uniqueName) ??
+          passives.get(`name:${name}`) ??
+          passives.get(`name:${name.replace(/ prime$/, "")}`);
+        return passive ? { ...f, passive } : f;
+      }),
       weapons: mergeItems(fresh.weapons, fallback.weapons),
     };
   });
