@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { Bookmark, ExternalLink } from "lucide-react";
+import { Bookmark, Check, ExternalLink } from "lucide-react";
 import { AcquisitionPanel } from "@/components/hud/acquisition";
 import { ItemArt } from "@/components/hud/item-art";
 import { Polarities } from "@/components/hud/polarity";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusNote } from "@/components/hud/world-bits";
-import { useNexus } from "@/lib/stores";
+import { isMastered, isOwned, useNexus } from "@/lib/stores";
 import { formatNumber, marketNameToSlug, pct, wfImage, wikiUrl } from "@/lib/wf/format";
 import { useCodexItem } from "@/lib/wf/hooks";
 import type { WarframeItem, WeaponItem } from "@/lib/wf/types";
@@ -20,7 +20,7 @@ function CodexDetail() {
   const { slug } = Route.useParams();
   const { data, isPending, error, refetch } = useCodexItem(slug);
   const owned = useNexus((s) => s.owned);
-  const toggleOwned = useNexus((s) => s.toggleOwned);
+  const markProgress = useNexus((s) => s.markProgress);
   const foundry = useNexus((s) => s.foundry);
   const toggleFoundry = useNexus((s) => s.toggleFoundry);
 
@@ -35,7 +35,10 @@ function CodexDetail() {
   if (error) return <StatusNote error={error} onRetry={() => void refetch()} />;
   if (!data) return <StatusNote empty />;
 
-  const isOwned = owned.some((o) => o.slug === data.slug);
+  const marks = owned.find((o) => o.slug === data.slug);
+  const hasIt = isOwned(marks);
+  const masteredIt = isMastered(marks);
+  const item = { slug: data.slug, name: data.name, kind: data.kind };
   const inFoundry = foundry.some((o) => o.slug === data.slug);
   const marketSlug = marketNameToSlug(data.name);
 
@@ -63,13 +66,22 @@ function CodexDetail() {
           <p className="mt-3 text-sm text-muted">{data.description}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button
-              variant={isOwned ? "secondary" : "outline"}
+              variant={hasIt ? "secondary" : "outline"}
               size="sm"
-              onClick={() =>
-                toggleOwned({ slug: data.slug, name: data.name, kind: data.kind, mastered: false })
-              }
+              aria-pressed={hasIt}
+              onClick={() => markProgress(item, { owned: !hasIt })}
             >
-              {isOwned ? "In arsenal" : "Mark owned"}
+              {hasIt ? <Check className="size-3.5" /> : null}
+              {hasIt ? "Owned" : "Mark owned"}
+            </Button>
+            <Button
+              variant={masteredIt ? "secondary" : "outline"}
+              size="sm"
+              aria-pressed={masteredIt}
+              onClick={() => markProgress(item, { mastered: !masteredIt })}
+            >
+              {masteredIt ? <Check className="size-3.5" /> : null}
+              {masteredIt ? "Mastered" : "Mark mastered"}
             </Button>
             <Button
               variant={inFoundry ? "secondary" : "outline"}

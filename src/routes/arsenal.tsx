@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
+import { BackupPanel } from "@/components/hud/backup-panel";
 import { ItemArt } from "@/components/hud/item-art";
 import { StatusNote } from "@/components/hud/world-bits";
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useHasHydrated, useNexus } from "@/lib/stores";
+import { isMastered, isOwned, useHasHydrated, useNexus, type OwnedEntry } from "@/lib/stores";
 import { marketAsset, wfImage } from "@/lib/wf/format";
 import { useCodex, useMarketCatalog } from "@/lib/wf/hooks";
 import type { WarframeItem, WeaponItem } from "@/lib/wf/types";
@@ -16,7 +17,26 @@ import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/arsenal")({ component: ArsenalPage });
 
-type TrackFilter = "all" | "missing" | "owned" | "mastered" | "prime";
+const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "not-owned", label: "Not owned" },
+  { id: "not-mastered", label: "Not mastered" },
+  { id: "owned", label: "Owned" },
+  { id: "mastered", label: "Mastered" },
+  { id: "prime", label: "Prime" },
+] as const;
+
+type TrackFilter = (typeof FILTERS)[number]["id"];
+type Marks = Map<string, OwnedEntry>;
+
+function matchesFilter(filter: TrackFilter, entry: OwnedEntry | undefined, isPrime: boolean) {
+  if (filter === "not-owned") return !isOwned(entry);
+  if (filter === "not-mastered") return !isMastered(entry);
+  if (filter === "owned") return isOwned(entry);
+  if (filter === "mastered") return isMastered(entry);
+  if (filter === "prime") return isPrime;
+  return true;
+}
 
 function ArsenalPage() {
   const hydrated = useHasHydrated();
@@ -26,18 +46,30 @@ function ArsenalPage() {
   const foundry = useNexus((s) => s.foundry);
   const toggleFoundry = useNexus((s) => s.toggleFoundry);
   const toggleWatch = useNexus((s) => s.toggleWatch);
-  const toggleOwned = useNexus((s) => s.toggleOwned);
+  const clearMarks = useNexus((s) => s.clearMarks);
   const codex = useCodex();
   const market = useMarketCatalog();
 
   const frames = codex.data?.warframes ?? [];
   const weapons = codex.data?.weapons ?? [];
-  const ownedMap = useMemo(() => new Map(owned.map((o) => [o.slug, o])), [owned]);
+  const ownedMap: Marks = useMemo(() => new Map(owned.map((o) => [o.slug, o])), [owned]);
 
-  const frameOwned = frames.filter((f) => ownedMap.has(f.slug)).length;
-  const frameMastered = frames.filter((f) => ownedMap.get(f.slug)?.mastered).length;
-  const weaponOwned = weapons.filter((w) => ownedMap.has(w.slug)).length;
-  const weaponMastered = weapons.filter((w) => ownedMap.get(w.slug)?.mastered).length;
+  const count = (items: { slug: string }[], test: (e?: OwnedEntry) => boolean) =>
+    items.filter((i) => test(ownedMap.get(i.slug))).length;
+  const frameOwned = count(frames, isOwned);
+  const frameMastered = count(frames, isMastered);
+  const weaponOwned = count(weapons, isOwned);
+  const weaponMastered = count(weapons, isMastered);
+
+  const toggleMark =
+    (kind: "warframe" | "weapon") =>
+    (item: { slug: string; name: string }, field: "owned" | "mastered") => {
+      const cur = ownedMap.get(item.slug);
+      markProgress(
+        { slug: item.slug, name: item.name, kind },
+        field === "owned" ? { owned: !isOwned(cur) } : { mastered: !isMastered(cur) },
+      );
+    };
 
   const ducatTotal = watchlist.reduce((sum, w) => {
     const item = (market.data ?? []).find((i) => i.slug === w.slug);
@@ -70,6 +102,8 @@ function ArsenalPage() {
         <Stat label="Watchlist ducats" value={hydrated ? String(ducatTotal) : "—"} />
       </div>
 
+      <BackupPanel />
+
       {codex.error ? <StatusNote error={codex.error} onRetry={() => void codex.refetch()} /> : null}
 
       <Tabs defaultValue="warframes">
@@ -88,20 +122,7 @@ function ArsenalPage() {
               items={frames}
               ownedMap={ownedMap}
               hydrated={hydrated}
-              onToggle={(item, field) => {
-                const cur = ownedMap.get(item.slug);
-                if (field === "owned") {
-                  markProgress(
-                    { slug: item.slug, name: item.name, kind: "warframe", mastered: false },
-                    { owned: !cur },
-                  );
-                } else {
-                  markProgress(
-                    { slug: item.slug, name: item.name, kind: "warframe", mastered: false },
-                    { owned: true, mastered: !cur?.mastered },
-                  );
-                }
-              }}
+              onToggle={toggleMark("warframe")}
             />
           )}
         </TabsContent>
@@ -114,20 +135,7 @@ function ArsenalPage() {
               items={weapons}
               ownedMap={ownedMap}
               hydrated={hydrated}
-              onToggle={(item, field) => {
-                const cur = ownedMap.get(item.slug);
-                if (field === "owned") {
-                  markProgress(
-                    { slug: item.slug, name: item.name, kind: "weapon", mastered: false },
-                    { owned: !cur },
-                  );
-                } else {
-                  markProgress(
-                    { slug: item.slug, name: item.name, kind: "weapon", mastered: false },
-                    { owned: true, mastered: !cur?.mastered },
-                  );
-                }
-              }}
+              onToggle={toggleMark("weapon")}
             />
           )}
         </TabsContent>
@@ -159,10 +167,7 @@ function ArsenalPage() {
                         size="sm"
                         onClick={() => {
                           const kind = frame ? "warframe" : "weapon";
-                          markProgress(
-                            { slug: f.slug, name: f.name, kind, mastered: false },
-                            { owned: true },
-                          );
+                          markProgress({ slug: f.slug, name: f.name, kind }, { owned: true });
                           toggleFoundry(f);
                         }}
                       >
@@ -226,9 +231,11 @@ function ArsenalPage() {
             {owned.map((o) => (
               <li key={o.slug} className="flex items-center justify-between gap-2 text-sm">
                 <span>
-                  {o.name} {o.mastered ? "· mastered" : ""}
+                  {o.name}
+                  {isOwned(o) ? " · owned" : ""}
+                  {isMastered(o) ? " · mastered" : ""}
                 </span>
-                <Button variant="ghost" size="sm" onClick={() => toggleOwned(o)}>
+                <Button variant="ghost" size="sm" onClick={() => clearMarks(o.slug)}>
                   Remove
                 </Button>
               </li>
@@ -247,7 +254,7 @@ function TrackerGrid({
   onToggle,
 }: {
   items: WarframeItem[];
-  ownedMap: Map<string, { mastered: boolean }>;
+  ownedMap: Marks;
   hydrated: boolean;
   onToggle: (item: WarframeItem, field: "owned" | "mastered") => void;
 }) {
@@ -256,12 +263,7 @@ function TrackerGrid({
   const query = q.trim().toLowerCase();
   const shown = items.filter((f) => {
     if (query && !f.name.toLowerCase().includes(query)) return false;
-    const entry = ownedMap.get(f.slug);
-    if (filter === "missing") return !entry;
-    if (filter === "owned") return Boolean(entry);
-    if (filter === "mastered") return Boolean(entry?.mastered);
-    if (filter === "prime") return f.isPrime;
-    return true;
+    return matchesFilter(filter, ownedMap.get(f.slug), f.isPrime);
   });
 
   return (
@@ -275,7 +277,7 @@ function TrackerGrid({
               key={f.slug}
               className={cn(
                 "rounded-xl bg-surface p-3 hairline",
-                entry ? "shadow-[var(--shadow-border-hover)]" : "",
+                isMastered(entry) || isOwned(entry) ? "shadow-[var(--shadow-border-hover)]" : "",
               )}
             >
               <Link to="/codex/$slug" params={{ slug: f.slug }} className="block">
@@ -286,16 +288,7 @@ function TrackerGrid({
                 <p className="truncate text-[0.65rem] text-subtle">{f.acquisition.summary}</p>
               </Link>
               <div className="mt-2 flex gap-1">
-                <MarkButton
-                  active={Boolean(entry)}
-                  onClick={() => onToggle(f, "owned")}
-                  label={entry ? "Owned" : "Own"}
-                />
-                <MarkButton
-                  active={Boolean(entry?.mastered)}
-                  onClick={() => onToggle(f, "mastered")}
-                  label="MR"
-                />
+                <MarkButtons entry={entry} name={f.name} onToggle={(field) => onToggle(f, field)} />
               </div>
             </article>
           );
@@ -313,7 +306,7 @@ function WeaponTracker({
   onToggle,
 }: {
   items: WeaponItem[];
-  ownedMap: Map<string, { mastered: boolean }>;
+  ownedMap: Marks;
   hydrated: boolean;
   onToggle: (item: WeaponItem, field: "owned" | "mastered") => void;
 }) {
@@ -324,12 +317,7 @@ function WeaponTracker({
   const shown = items.filter((w) => {
     if (cat !== "all" && w.category !== cat) return false;
     if (query && !w.name.toLowerCase().includes(query) && !w.type.toLowerCase().includes(query)) return false;
-    const entry = ownedMap.get(w.slug);
-    if (filter === "missing") return !entry;
-    if (filter === "owned") return Boolean(entry);
-    if (filter === "mastered") return Boolean(entry?.mastered);
-    if (filter === "prime") return w.isPrime;
-    return true;
+    return matchesFilter(filter, ownedMap.get(w.slug), w.isPrime);
   });
 
   return (
@@ -358,16 +346,7 @@ function WeaponTracker({
                   {w.type} · {w.acquisition.summary}
                 </p>
               </Link>
-              <MarkButton
-                active={Boolean(entry)}
-                onClick={() => onToggle(w, "owned")}
-                label={entry ? "Owned" : "Own"}
-              />
-              <MarkButton
-                active={Boolean(entry?.mastered)}
-                onClick={() => onToggle(w, "mastered")}
-                label="MR"
-              />
+              <MarkButtons entry={entry} name={w.name} onToggle={(field) => onToggle(w, field)} />
             </div>
           );
         })}
@@ -405,9 +384,9 @@ function TrackerToolbar({
       />
       <div className="flex flex-wrap gap-2">
         {children}
-        {(["all", "missing", "owned", "mastered", "prime"] as const).map((f) => (
-          <button key={f} type="button" onClick={() => setFilter(f)}>
-            <Badge tone={filter === f ? "accent" : "outline"}>{f}</Badge>
+        {FILTERS.map((f) => (
+          <button key={f.id} type="button" onClick={() => setFilter(f.id)} aria-pressed={filter === f.id}>
+            <Badge tone={filter === f.id ? "accent" : "outline"}>{f.label}</Badge>
           </button>
         ))}
       </div>
@@ -416,19 +395,53 @@ function TrackerToolbar({
   );
 }
 
+function MarkButtons({
+  entry,
+  name,
+  onToggle,
+}: {
+  entry: OwnedEntry | undefined;
+  name: string;
+  onToggle: (field: "owned" | "mastered") => void;
+}) {
+  const owned = isOwned(entry);
+  const mastered = isMastered(entry);
+  return (
+    <>
+      <MarkButton
+        active={owned}
+        onClick={() => onToggle("owned")}
+        label={owned ? "Owned" : "Own"}
+        title={owned ? `Unmark ${name} as owned` : `Mark ${name} as owned`}
+      />
+      <MarkButton
+        active={mastered}
+        onClick={() => onToggle("mastered")}
+        label={mastered ? "Mastered" : "Master"}
+        title={mastered ? `Unmark ${name} as mastered` : `Mark ${name} as mastered`}
+      />
+    </>
+  );
+}
+
 function MarkButton({
   active,
   onClick,
   label,
+  title,
 }: {
   active: boolean;
   onClick: () => void;
   label: string;
+  title: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      title={title}
+      aria-label={title}
+      aria-pressed={active}
       className={cn(
         "h-7 rounded-md px-2 font-display text-[0.62rem] uppercase tracking-[0.12em]",
         active ? "bg-accent text-bg" : "bg-elevated text-muted hover:text-fg",
@@ -450,18 +463,27 @@ function ProgressStat({
   mastered: number;
   total: number;
 }) {
-  const pct = total ? Math.round((owned / total) * 100) : 0;
+  const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+  const row = (name: string, n: number, bar: string) => (
+    <div className="mt-2">
+      <div className="flex items-baseline justify-between text-xs">
+        <span className="text-muted">{name}</span>
+        <span className="tabular text-fg">
+          {n}
+          <span className="text-subtle">/{total || "—"}</span>
+          <span className="ml-2 text-subtle">{total ? `${total - n} to go` : ""}</span>
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-elevated">
+        <div className={cn("h-full", bar)} style={{ width: `${pct(n)}%` }} />
+      </div>
+    </div>
+  );
   return (
     <div className="rounded-xl bg-surface p-4 hairline">
       <p className="font-display text-[0.62rem] uppercase tracking-[0.16em] text-subtle">{label}</p>
-      <p className="tabular font-display text-2xl text-fg">
-        {owned}
-        <span className="text-lg text-muted">/{total || "—"}</span>
-      </p>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-elevated">
-        <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
-      </div>
-      <p className="mt-2 text-xs text-subtle">{mastered} mastered</p>
+      {row("Mastered", mastered, "bg-accent")}
+      {row("Owned", owned, "bg-muted")}
     </div>
   );
 }
