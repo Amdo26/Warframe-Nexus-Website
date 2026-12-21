@@ -486,6 +486,9 @@ const FRAME_GROUPS: Record<string, FrameGroup | undefined> = {
   Pets: "companion",
 };
 
+/** Frame companions that don't count toward mastery, checked against the in-game Equipment list. */
+const NO_MASTERY = new Set(["/Lotus/Powersuits/Brysko/Hound/BryskoHoundSuit"]); // Laika
+
 /** "Smeeta Kavat" -> "Kavat", "Helminth Charger" -> "Charger". */
 function petKind(name: string) {
   return /(Kubrow|Kavat|Moa|Hound|Predasite|Vulpaphyla|Charger)$/i.exec(name)?.[1] ?? "Companion";
@@ -512,10 +515,13 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
   const name = str(o.name);
   if (!name) return null;
   const rawType = str(o.type) || "Warframe";
-  // Companions that come with a warframe (Khora's Venari and Venari Prime, Brysko's Laika) are
-  // filed in Pets.json as non-masterable "Warframe" entries, but they rank to 30 and give
-  // 6,000 mastery each (wiki Mastery Rank Checklist)
-  const frameCompanion = str(o.category) === "Pets" && rawType === "Warframe";
+  // Companions that come with a warframe (Khora's Venari and Venari Prime) are filed in
+  // Pets.json as non-masterable "Warframe" entries, but they rank to 30 and give 6,000 mastery
+  // each (wiki Mastery Rank Checklist).
+  // Brysko's Laika is filed the same way but gives no mastery: the in-game Equipment list
+  // doesn't include her, though the wiki checklist does.
+  const frameCompanion =
+    str(o.category) === "Pets" && rawType === "Warframe" && !NO_MASTERY.has(str(o.uniqueName));
   const group = frameCompanion ? "companion" : FRAME_GROUPS[rawType];
   if (!group) return null;
   // Not collectable: the Helminth system entry, mutagens and other pet parts
@@ -966,7 +972,7 @@ const PLEXUS: WarframeItem = {
 };
 
 async function loadCodex() {
-  return cached("codex-v18", 1000 * 60 * 60, async () => {
+  return cached("codex-v19", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),
