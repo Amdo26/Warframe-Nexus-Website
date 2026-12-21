@@ -176,6 +176,8 @@ export type WarframeItem = {
   masteryReq: number;
   /** Highest rank: 30, or 40 for Kuva, Tenet and Coda weapons, the Paracesis and necramechs. */
   maxRank: number;
+  /** Founders pack exclusive, no longer obtainable. */
+  founders?: boolean;
   polarities: string[];
   aura?: string;
   isPrime: boolean;
@@ -203,6 +205,8 @@ export type WeaponItem = {
   masteryReq: number;
   /** Highest rank: 30, or 40 for Kuva, Tenet and Coda weapons, the Paracesis and necramechs. */
   maxRank: number;
+  /** Founders pack exclusive, no longer obtainable. */
+  founders?: boolean;
   totalDamage: number;
   critChance: number;
   critMult: number;

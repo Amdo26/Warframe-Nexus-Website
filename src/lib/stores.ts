@@ -64,6 +64,9 @@ type NexusState = {
    */
   intrinsics: Record<string, number>;
   setIntrinsic: (school: string, rank: number) => void;
+  /** Count Founders pack exclusives (Excalibur Prime, Lato Prime, Skana Prime) in the Arsenal. */
+  includeFounders: boolean;
+  setIncludeFounders: (value: boolean) => void;
   /** Star Chart node ID -> bits: 1 = cleared, 2 = cleared on the Steel Path. */
   starChart: Record<string, number>;
   /** Turn one progress bit on or off for many nodes at once (a whole planet). */
@@ -159,6 +162,8 @@ export const useNexus = create<NexusState>()(
         const clamped = Math.max(0, Math.min(10, Math.round(rank)));
         set({ intrinsics: { ...get().intrinsics, [school]: clamped } });
       },
+      includeFounders: false,
+      setIncludeFounders: (value) => set({ includeFounders: value }),
       starChart: {},
       setChartNodes: (ids, bit, on) => {
         keepStorage();
@@ -249,6 +254,7 @@ export type NexusBackup = {
     | "owned"
     | "intrinsics"
     | "starChart"
+    | "includeFounders"
     | "watchlist"
     | "foundry"
     | "checkDone"
@@ -270,6 +276,7 @@ export function exportBackup(): NexusBackup {
       owned: s.owned,
       intrinsics: s.intrinsics,
       starChart: s.starChart,
+      includeFounders: s.includeFounders,
       watchlist: s.watchlist,
       foundry: s.foundry,
       checkDone: s.checkDone,
@@ -335,6 +342,8 @@ export function importBackup(raw: unknown): { marks: number } {
     owned: [...marks.values()],
     intrinsics,
     starChart,
+    // A backup made with Founders items switched on turns them on here too
+    includeFounders: s.includeFounders || data.includeFounders === true,
     watchlist: join(s.watchlist, data.watchlist, (w) => w.slug),
     foundry: join(s.foundry, data.foundry, (w) => w.slug),
     checkCustom: join(s.checkCustom, data.checkCustom, (t) => t.id),

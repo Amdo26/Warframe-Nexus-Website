@@ -487,10 +487,14 @@ const FRAME_GROUPS: Record<string, FrameGroup | undefined> = {
 };
 
 /**
- * Items no player can get any more, left out of the Arsenal and the mastery maximum. Founders
- * pack exclusives: Excalibur Prime (Lato Prime and Skana Prime were in the same pack).
+ * Founders pack exclusives: no player can get them any more. They stay in the Codex but are
+ * flagged, so the Arsenal leaves them out unless the player switches them on.
  */
-const UNOBTAINABLE = new Set(["/Lotus/Powersuits/Excalibur/ExcaliburPrime"]);
+const FOUNDERS = new Set([
+  "/Lotus/Powersuits/Excalibur/ExcaliburPrime",
+  "/Lotus/Weapons/Tenno/Pistol/LatoPrime",
+  "/Lotus/Weapons/Tenno/Melee/LongSword/SkanaPrime",
+]);
 
 /** Frame companions that don't count toward mastery, checked against the in-game Equipment list. */
 const NO_MASTERY = new Set(["/Lotus/Powersuits/Brysko/Hound/BryskoHoundSuit"]); // Laika
@@ -520,7 +524,6 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
   if (!o) return null;
   const name = str(o.name);
   if (!name) return null;
-  if (UNOBTAINABLE.has(str(o.uniqueName))) return null;
   const rawType = str(o.type) || "Warframe";
   // Companions that come with a warframe (Khora's Venari and Venari Prime) are filed in
   // Pets.json as non-masterable "Warframe" entries, but they rank to 30 and give 6,000 mastery
@@ -566,6 +569,7 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
     masteryReq: num(o.masteryReq),
     // Necramechs rank to 40 with Forma; the data only flags weapons (maxLevelCap)
     maxRank: group === "necramech" ? 40 : num(o.maxLevelCap) || 30,
+    founders: FOUNDERS.has(str(o.uniqueName)) || undefined,
     polarities: arr(o.polarities)
       .map((p) => str(p))
       .filter(Boolean),
@@ -650,7 +654,6 @@ function asWeapon(raw: unknown): WeaponItem | null {
   if (!o) return null;
   const name = str(o.name);
   if (!name) return null;
-  if (UNOBTAINABLE.has(str(o.uniqueName))) return null;
   const rawCategory = str(o.category);
   const rawType = str(o.type);
   if (["Pets", "Sentinels"].includes(rawCategory)) return null;
@@ -687,6 +690,7 @@ function asWeapon(raw: unknown): WeaponItem | null {
     productCategory: str(o.productCategory),
     masteryReq: num(o.masteryReq),
     maxRank: num(o.maxLevelCap) || 30,
+    founders: FOUNDERS.has(str(o.uniqueName)) || undefined,
     totalDamage: Math.round(num(o.totalDamage) * 10) / 10,
     critChance: num(o.criticalChance),
     critMult: num(o.criticalMultiplier),
@@ -980,7 +984,7 @@ const PLEXUS: WarframeItem = {
 };
 
 async function loadCodex() {
-  return cached("codex-v20", 1000 * 60 * 60, async () => {
+  return cached("codex-v21", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),

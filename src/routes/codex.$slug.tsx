@@ -61,6 +61,7 @@ function CodexDetail() {
           <h1 className="mt-4 font-display text-3xl tracking-[0.08em]">{data.name}</h1>
           <div className="mt-2 flex flex-wrap gap-2">
             {data.isPrime ? <Badge tone="accent">Prime</Badge> : null}
+            {data.founders ? <Badge tone="outline">Founders exclusive</Badge> : null}
             {data.acquisition.vaulted ? <Badge tone="live">Vaulted</Badge> : null}
             <Badge tone="outline">MR {data.masteryReq}</Badge>
             {canRank40 ? <Badge tone="outline">Max rank 40</Badge> : null}

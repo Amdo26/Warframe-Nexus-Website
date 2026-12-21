@@ -147,12 +147,17 @@ function ArsenalPage() {
   const setIntrinsic = useNexus((s) => s.setIntrinsic);
   const starChart = useNexus((s) => s.starChart);
   const setChartNodes = useNexus((s) => s.setChartNodes);
+  const includeFoundersSaved = useNexus((s) => s.includeFounders);
+  const setIncludeFounders = useNexus((s) => s.setIncludeFounders);
+  const includeFounders = hydrated && includeFoundersSaved;
   const chart = useStarChart();
   const codex = useCodex();
   const market = useMarketCatalog();
 
-  const frames = codex.data?.warframes ?? [];
-  const weapons = codex.data?.weapons ?? [];
+  // Founders pack exclusives can't be obtained any more; they only count when switched on
+  const counts = (item: { founders?: boolean }) => !item.founders || includeFounders;
+  const frames = (codex.data?.warframes ?? []).filter(counts);
+  const weapons = (codex.data?.weapons ?? []).filter(counts);
   const ownedMap: Marks = useMemo(() => new Map(owned.map((o) => [o.slug, o])), [owned]);
 
   const sections = SECTIONS.map((s) => {
@@ -230,6 +235,21 @@ function ArsenalPage() {
       </header>
 
       <MasteryOverview sources={masterySources} ready={masteryReady} />
+
+      <label className="flex items-start gap-2 text-sm text-muted">
+        <input
+          type="checkbox"
+          className="mt-1 accent-[var(--color-accent)]"
+          checked={includeFounders}
+          disabled={!hydrated}
+          onChange={(e) => setIncludeFounders(e.target.checked)}
+        />
+        <span>
+          Include Founders items: Excalibur Prime, Lato Prime and Skana Prime. They were only in the
+          Founders packs and can't be obtained any more, so they're left out of the lists and the
+          mastery total unless you have them.
+        </span>
+      </label>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {sections.map((s) => (
