@@ -549,7 +549,26 @@ function modularPart(
   return null;
 }
 
-function asWeapon(raw: unknown): WeaponItem | null {
+/**
+ * What kind of weapon it is. WFCD files twelve melee weapons as "Rifle", shotgun sidearms as
+ * "Pistol", spearguns and some bows as "Rifle", so prefer the wiki's class ("Fist", "Speargun").
+ * Without the wiki, a melee weapon is at least called one.
+ */
+function weaponClass(
+  o: Record<string, unknown>,
+  category: string,
+  classes: Map<string, string>,
+): string {
+  const type = str(o.type);
+  if (type === "Zaw Component") return "Zaw strike";
+  return (
+    classes.get(str(o.uniqueName)) ??
+    classes.get(`name:${str(o.name).toLowerCase()}`) ??
+    (category === "Melee" ? "Melee" : type)
+  );
+}
+
+function asWeapon(raw: unknown, classes = new Map<string, string>()): WeaponItem | null {
   const o = rec(raw);
   if (!o) return null;
   const name = str(o.name);
@@ -562,14 +581,24 @@ function asWeapon(raw: unknown): WeaponItem | null {
   // Not collectable: Conclave copies of Zaw strikes, Zaw grips and links
   if (o.masterable === false && !modular) return null;
   const companion = rawType === "Companion Weapon";
+  // The Sirocco is a complete amp filed under Primary; the game counts it with the amps
+  const wholeAmp = str(o.productCategory) === "OperatorAmps" && !modular;
   const group: WeaponGroup = modular
     ? modular.group
-    : companion
-      ? "companion"
-      : /^Arch-/.test(rawCategory)
-        ? "archwing"
-        : "weapon";
-  const category = modular ? modular.category : companion ? "Companion" : rawCategory;
+    : wholeAmp
+      ? "amp"
+      : companion
+        ? "companion"
+        : /^Arch-/.test(rawCategory)
+          ? "archwing"
+          : "weapon";
+  const category = modular
+    ? modular.category
+    : wholeAmp
+      ? "Amp"
+      : companion
+        ? "Companion"
+        : rawCategory;
   const dmgRaw = rec(o.damage) ?? {};
   const damage: Record<string, number> = {};
   // Modular parts carry junk damage values (around 4e16) in the data
@@ -585,7 +614,13 @@ function asWeapon(raw: unknown): WeaponItem | null {
     slug: slugify(name),
     uniqueName: str(o.uniqueName),
     description: str(o.description).slice(0, 280),
-    type: modular ? modular.type : rawType,
+    type: modular
+      ? modular.type
+      : wholeAmp
+        ? "Amp"
+        : group === "weapon"
+          ? weaponClass(o, category, classes)
+          : rawType,
     category,
     productCategory: str(o.productCategory),
     masteryReq: num(o.masteryReq),
@@ -749,7 +784,7 @@ async function loadWarframestatCodex() {
  * keyed by internal name and by `name:<display name>` for entries the wiki files under
  * another ID.
  */
-async function loadWikiField(page: string, field: string) {
+async function loadWikiField(page: string, field: string, depth = 2) {
   const res = await fetch(`https://wiki.warframe.com/w/${page}?action=raw`, {
     headers: { "User-Agent": "nexus-warframe-companion" },
     signal: AbortSignal.timeout(20000),
@@ -763,8 +798,9 @@ async function loadWikiField(page: string, field: string) {
     );
   const read = (block: string, key: string) =>
     new RegExp(`\\n\\t+${key} = "((?:[^"\\\\]|\\\\.)*)"`).exec(block)?.[1];
-  // Each entry is a block opening two tabs in: `\t\t["Ash Prime"] = {` or `\t\tAsh = {`
-  for (const block of lua.split(/\n\t\t(?=(?:\["[^"]+"\]|\w+) = \{)/)) {
+  // Each entry is a block opening `depth` tabs in: `\t\t["Ash Prime"] = {` or `\t\tAsh = {`
+  const entry = new RegExp(`\\n\\t{${depth}}(?=(?:\\["[^"]+"\\]|\\w+) = \\{)`);
+  for (const block of lua.split(entry)) {
     const value = read(block, field);
     if (!value) continue;
     const text = unquote(value);
@@ -873,24 +909,41 @@ const PLEXUS: WarframeItem = {
   acquisition: { vaulted: false, sources: [], summary: "The Archwing quest" },
 };
 
+/** Every weapon's class, from the wiki's per-slot weapon modules. A missing module is skipped. */
+async function loadWeaponClasses() {
+  const pages = ["primary", "secondary", "melee"].map((slot) =>
+    loadWikiField(`Module:Weapons/data/${slot}`, "Class", 1),
+  );
+  const classes = new Map<string, string>();
+  for (const page of await Promise.allSettled(pages)) {
+    if (page.status === "fulfilled") for (const [k, v] of page.value) classes.set(k, v);
+  }
+  return classes;
+}
+
 async function loadCodex() {
-  return cached("codex-v22", 1000 * 60 * 60, async () => {
-    const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
+  return cached("codex-v23", 1000 * 60 * 60, async () => {
+    const [wfcd, stat, wiki, wikiAbilities, weaponClasses] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),
       loadWikiField("Module:Warframes/data", "Passive"),
       loadWikiField("Module:Ability/data", "Description"),
+      loadWeaponClasses(),
     ]);
     if (wfcd.status === "rejected" && stat.status === "rejected") throw wfcd.reason;
     const abilityText =
       wikiAbilities.status === "fulfilled" ? wikiAbilities.value : new Map<string, string>();
+    const classes =
+      weaponClasses.status === "fulfilled" ? weaponClasses.value : new Map<string, string>();
     const parse = (src: PromiseSettledResult<{ warframes: unknown[]; weapons: unknown[] }>) => {
       const raw = src.status === "fulfilled" ? src.value : { warframes: [], weapons: [] };
       return {
         warframes: raw.warframes
           .map((f) => asWarframe(f, abilityText))
           .filter((x): x is WarframeItem => Boolean(x)),
-        weapons: raw.weapons.map(asWeapon).filter((x): x is WeaponItem => Boolean(x)),
+        weapons: raw.weapons
+          .map((w) => asWeapon(w, classes))
+          .filter((x): x is WeaponItem => Boolean(x)),
       };
     };
     const fresh = parse(wfcd);
