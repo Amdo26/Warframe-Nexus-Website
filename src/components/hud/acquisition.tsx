@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/panel";
+import { UNKNOWN_SOURCE } from "@/lib/wf/acquisition";
 import { formatNumber } from "@/lib/wf/format";
 import type { Acquisition } from "@/lib/wf/types";
 
@@ -46,8 +47,9 @@ export function AcquisitionPanel({ acquisition }: { acquisition: Acquisition }) 
         </ul>
       ) : (
         <p className="mt-3 text-sm text-muted">
-          {acquisition.summary}. No public drop table is listed for the main parts — check the wiki for lab
-          research, quests, or nightwave offerings.
+          {acquisition.summary === UNKNOWN_SOURCE
+            ? "No source is listed for this item yet. Check its wiki page."
+            : `${acquisition.summary}. It doesn't drop from missions, so there are no drop chances to show.`}
         </p>
       )}
     </Panel>

@@ -1,8 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import type {
-  Acquisition,
   CodexItem,
-  DropSource,
   FrameGroup,
   MarketItem,
   MarketOrder,
@@ -18,6 +16,7 @@ import type {
 import { marketNameToSlug, normalizePlatform, slugify, worldPath } from "./format";
 import { loadWorldTables, OFFICIAL_WORLD_URL, parseOfficialWorld } from "./official-world";
 import { parseStarChart, STAR_CHART_URL } from "./star-chart";
+import { parseAcquisition } from "./acquisition";
 
 type CacheEntry<T> = { at: number; data: T };
 const cache = new Map<string, CacheEntry<unknown>>();
@@ -378,85 +377,6 @@ function remainingLive(activation: string, expiry: string, now: number) {
   return end > now;
 }
 
-const SKIP_PARTS =
-  /^(orokin cell|alloy plate|ferrite|nano spores|salvage|polymer bundle|rubedo|argon crystal|control module|neural sensors|morphics|gallium|plastids|neurodes|oxium|cryotic|tellurium|nitain extract|kuva|forma|circuits|hexenon|credits|detonite ampule|fieldron sample|mutagen sample|grokdrul|coprun|lucent teroglobe|voidgel orb|entrati lanthorn|plastid|salvage)$/i;
-
-function slimLocation(loc: string) {
-  return loc.replace(/\s*\((Radiant|Exceptional|Flawless|Intact)\)/gi, "").trim();
-}
-
-function scoreLocation(loc: string) {
-  if (/relic/i.test(loc)) return 6;
-  if (/bounty/i.test(loc)) return 5;
-  if (/quest|simaris|chipper|kahl|saya/i.test(loc)) return 5;
-  if (/assassination|onslaught|circuit|duviri/i.test(loc)) return 4;
-  if (/lab|dojo|research/i.test(loc)) return 3;
-  if (/skirmish|railjack|conclave/i.test(loc)) return 0;
-  return 2;
-}
-
-function parseAcquisition(o: Record<string, unknown>, itemName: string): Acquisition {
-  const intro = rec(o.introduced);
-  const sources: DropSource[] = [];
-  const seen = new Set<string>();
-
-  for (const raw of arr(o.components)) {
-    const c = rec(raw);
-    if (!c) continue;
-    const part = str(c.name);
-    if (!part || SKIP_PARTS.test(part)) continue;
-    const byLoc = new Map<string, { chance: number; rarity: string }>();
-    for (const d of arr(c.drops)) {
-      const dr = rec(d);
-      if (!dr) continue;
-      const loc = slimLocation(str(dr.location));
-      if (!loc || /conclave/i.test(loc)) continue;
-      const chance = num(dr.chance);
-      const prev = byLoc.get(loc);
-      if (!prev || chance > prev.chance) byLoc.set(loc, { chance, rarity: str(dr.rarity) });
-    }
-    const ranked = [...byLoc.entries()].sort((a, b) => b[1].chance - a[1].chance).slice(0, 4);
-    for (const [location, v] of ranked) {
-      const key = `${part}|${location}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      sources.push({
-        part,
-        location,
-        chance: v.chance || undefined,
-        rarity: v.rarity || undefined,
-      });
-    }
-    if (sources.length >= 18) break;
-  }
-
-  const vaulted = bool(o.vaulted);
-  const marketCost = typeof o.marketCost === "number" ? o.marketCost : undefined;
-  const bpCost = typeof o.bpCost === "number" ? o.bpCost : undefined;
-  const introduced = str(intro?.name) || undefined;
-  const releaseDate = str(intro?.date) || str(o.releaseDate) || undefined;
-  const preferred = sources.filter((s) => scoreLocation(s.location) > 0);
-  const listed = preferred.length ? preferred : sources;
-
-  let summary = "";
-  const best = listed
-    .slice()
-    .sort((a, b) => scoreLocation(b.location) - scoreLocation(a.location))[0];
-  if (listed.some((s) => /relic/i.test(s.location)))
-    summary = vaulted ? "Vaulted · Relics" : "Relics";
-  else if (listed.some((s) => /bounty/i.test(s.location))) summary = "Bounties";
-  else if (best && scoreLocation(best.location) >= 3) {
-    summary = best.location.length > 42 ? `${best.location.slice(0, 40)}…` : best.location;
-  } else if (marketCost) summary = `Market · ${marketCost}p`;
-  else if (listed.length && best) {
-    const loc = best.location;
-    summary = loc.length > 42 ? `${loc.slice(0, 40)}…` : loc;
-  } else if (/umbra/i.test(itemName)) summary = "The Sacrifice quest";
-  else summary = "Clan lab / quest";
-
-  return { introduced, releaseDate, vaulted, marketCost, bpCost, sources: listed, summary };
-}
-
 /**
  * Game text carries markup for the in-game UI: <DT_SLASH_COLOR> style icon tags (the
  * element's name follows them anyway) and |DAMAGE| style slots the game fills with
@@ -503,21 +423,6 @@ const NO_MASTERY = new Set(["/Lotus/Powersuits/Brysko/Hound/BryskoHoundSuit"]); 
 function petKind(name: string) {
   return /(Kubrow|Kavat|Moa|Hound|Predasite|Vulpaphyla|Charger)$/i.exec(name)?.[1] ?? "Companion";
 }
-
-/** Pets, necramechs and a few gear pieces have no vendor in the data; say where they come from. */
-const KNOWN_SOURCE: Record<string, string> = {
-  Kubrow: "Incubator · Kubrow egg",
-  Kavat: "Incubator · Kavat genetic code",
-  Moa: "Fortuna · Legs",
-  Hound: "Fortuna · Legs",
-  Predasite: "Necralisk · Son",
-  Vulpaphyla: "Necralisk · Son",
-  Charger: "Helminth",
-  Necramech: "Necraloid · Deimos",
-  // By item name, where the data lists no vendor
-  "Mote Prism": "Cetus · Quills (Onkko)",
-  Feverspine: "Deimos · Necralisk",
-};
 
 function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): WarframeItem | null {
   const o = rec(raw);
@@ -581,7 +486,7 @@ function asWarframe(raw: unknown, wikiAbilities = new Map<string, string>()): Wa
     type,
     acquisition: frameCompanion
       ? { ...parseAcquisition(o, name), summary: frameCompanionSource(str(o.uniqueName), name) }
-      : withKnownSource(parseAcquisition(o, name), type),
+      : parseAcquisition(o, name, type),
   };
 }
 
@@ -595,11 +500,6 @@ function frameCompanionSource(path: string, name: string) {
   const frame = /\/Powersuits\/([^/]+)\//.exec(path)?.[1];
   if (!frame) return "Comes with its warframe";
   return `Comes with ${frame}${/prime/i.test(name) ? " Prime" : ""}`;
-}
-
-function withKnownSource(acquisition: Acquisition, type: string): Acquisition {
-  const source = KNOWN_SOURCE[type];
-  return source && !acquisition.sources.length ? { ...acquisition, summary: source } : acquisition;
 }
 
 const KEEP_DAMAGE = [
@@ -703,7 +603,7 @@ function asWeapon(raw: unknown): WeaponItem | null {
     isPrime: bool(o.isPrime) || /prime/i.test(name),
     imageName: str(o.imageName),
     damage,
-    acquisition: withKnownSource(parseAcquisition(o, name), name),
+    acquisition: parseAcquisition(o, name, rawType),
   };
 }
 
@@ -916,25 +816,15 @@ function joinDuoFrames(frames: WarframeItem[]) {
   return out;
 }
 
-/** Prefer the fresher list; add items only the other has; borrow drop data it lacks. */
+/**
+ * Prefer the fresher list and add items only the other has. Drops are never borrowed from the
+ * older list: it lags by months, and an item with no current drops really has none.
+ */
 function mergeItems<T extends WarframeItem | WeaponItem>(fresh: T[], fallback: T[]): T[] {
   const key = (i: T) => i.uniqueName || i.slug;
   const old = new Map(fallback.map((i) => [key(i), i]));
-  const merged = fresh.map((item) => {
-    const prev = old.get(key(item));
-    old.delete(key(item));
-    if (prev && !item.acquisition.sources.length && prev.acquisition.sources.length) {
-      return {
-        ...item,
-        acquisition: {
-          ...item.acquisition,
-          sources: prev.acquisition.sources,
-          summary: prev.acquisition.summary,
-        },
-      };
-    }
-    return item;
-  });
+  const merged = [...fresh];
+  for (const item of fresh) old.delete(key(item));
   const seen = new Set(merged.map((i) => i.slug));
   for (const item of old.values()) if (!seen.has(item.slug)) merged.push(item);
   return onePerSlug(merged).sort((a, b) => a.name.localeCompare(b.name));
@@ -984,7 +874,7 @@ const PLEXUS: WarframeItem = {
 };
 
 async function loadCodex() {
-  return cached("codex-v21", 1000 * 60 * 60, async () => {
+  return cached("codex-v22", 1000 * 60 * 60, async () => {
     const [wfcd, stat, wiki, wikiAbilities] = await Promise.allSettled([
       loadWfcdCodex(),
       loadWarframestatCodex(),
